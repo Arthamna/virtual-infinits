@@ -18,6 +18,7 @@ import { createVegetation } from './vegetation'
 import { createMonuments, isOnMonument } from './monument'
 import { createRealisticParkTrees } from './trees'
 import { createParkAmphitheater } from './amphitheater'
+import { createPullUpStation } from './pullUpStation'
 
 export function createInfinitsParkScene() {
     const group = new THREE.Group()
@@ -219,6 +220,13 @@ export function createInfinitsParkScene() {
     })
     innerParkGroup.add(amphitheater.group)
 
+    const pullUpStation = createPullUpStation({
+        x: 10.2,
+        z: -53.8,
+        yaw: 0.06
+    })
+    innerParkGroup.add(pullUpStation.group)
+
     const grass = createParkGrass({
         grassMat,
         lakeCutoutPath: lake.lakeCutoutPath,
@@ -227,7 +235,7 @@ export function createInfinitsParkScene() {
         pathHalfWidth: plaza.pathParams.rampWidth / 2 + 0.16,
         plazaGroup: plaza.group,
         perimeterBounds,
-        extraBlocked: (x, z) => amphitheater.isBlocked(x, z) || isOnMonument(x, z)
+        extraBlocked: (x, z) => amphitheater.isBlocked(x, z) || pullUpStation.isBlocked(x, z) || isOnMonument(x, z)
     })
     innerParkGroup.add(grass.group)
 
@@ -236,14 +244,14 @@ export function createInfinitsParkScene() {
     innerParkGroup.add(monument)
 
     const vegetation = createVegetation({
-        isBlocked: (x, z) => grass.isBlocked(x, z) || isOnMonument(x, z, 2.5),
+        isBlocked: (x, z) => grass.isBlocked(x, z) || pullUpStation.isBlocked(x, z, 1.2) || isOnMonument(x, z, 2.5),
         lampPositions: lamps.positions,
         pathEdges: [paths.leftEdge, paths.rightEdge]
     })
     innerParkGroup.add(vegetation)
 
     const realisticTrees = createRealisticParkTrees({
-        isBlocked: (x, z) => grass.isBlocked(x, z) || isOnMonument(x, z, 2.5),
+        isBlocked: (x, z) => grass.isBlocked(x, z) || pullUpStation.isBlocked(x, z, 1.5) || isOnMonument(x, z, 2.5),
         perimeterBounds
     })
     innerParkGroup.add(realisticTrees.group)
@@ -254,7 +262,7 @@ export function createInfinitsParkScene() {
         vegetation,
         trees: realisticTrees.group,
         walk: {
-            walkables: [plaza.group, paths.walkwayMesh, grass.groundMesh, amphitheater.group],
+            walkables: [plaza.group, paths.walkwayMesh, grass.groundMesh, amphitheater.group, pullUpStation.padMesh],
             obstacles: [railingsGroup, signage, totem, lamps.group, lampPosts.group],
             start: new THREE.Vector3(-2.5, 0, 5.2),
             startDir: new THREE.Vector3(0.12, 0, -1).normalize()

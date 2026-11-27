@@ -328,6 +328,7 @@ export const MONUMENTS = [
             [5.3, 5.2], [4.4, 5.7], [3.3, 5.9], [2.2, 5.8], [-10.3, 0.5], [-11, -0.2]
         ]]
     },
+    /*
     {
         name: 'Fasor',
         url: '/models/monument/fasor.glb',
@@ -340,6 +341,7 @@ export const MONUMENTS = [
             [[-3.6, -11.5], [8.4, -11.5], [8.4, -6.1], [-3.6, -6.1]]
         ]
     }
+    */
 ]
 
 function toLocal({ x: px, z: pz, yaw }, x, z) {

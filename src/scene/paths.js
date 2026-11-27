@@ -38,8 +38,9 @@ export function createParkPaths({
         const nLen = Math.hypot(dz, -dx) || 1
 
         const leftWaistSwing = 6.2 * Math.exp(-Math.pow((theta + Math.PI) / 0.34, 2))
-        const rightWaistSwing = 5.4 * Math.exp(-Math.pow((theta + 0.08) / 0.32, 2))
-        const dynOffset = 3.8 + leftWaistSwing + rightWaistSwing
+        const rightWaistSwing = 7.4 * Math.exp(-Math.pow((theta + 0.04) / 0.34, 2))
+        const rightUpperBridge = 4.6 * Math.exp(-Math.pow((theta - 0.28) / 0.24, 2))
+        const dynOffset = 3.8 + leftWaistSwing + rightWaistSwing + rightUpperBridge
         return new THREE.Vector3(lx + (dz / nLen) * dynOffset, 0, lz + (-dx / nLen) * dynOffset)
     }
 
