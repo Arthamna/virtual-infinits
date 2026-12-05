@@ -8,12 +8,14 @@ import { createConcreteTexture, createPavingPBRMaps, createPavingTexture } from 
 export function createParkAmphitheater({
     centerX = -31.6,
     centerZ = -55.0,
-    facingAngle = -0.44, // rotated slightly so seating arc shifts right toward the jogging curve
-    arcHalf = 0.86
+    facingAngle = -0.56, // rotated so seating arc wraps bottom-right, opening toward jogging path & lake
+    arcHalf = 0.86,
+    scale = 1.22
 } = {}) {
     const group = new THREE.Group()
     group.position.set(centerX, 0, centerZ)
     group.rotation.y = facingAngle
+    group.scale.setScalar(scale)
 
     const concTex = createConcreteTexture()
     concTex.repeat.set(0.35, 0.35)
@@ -242,7 +244,7 @@ export function createParkAmphitheater({
         const sinF = Math.sin(-facingAngle)
         const lx = dx * cosF - dz * sinF
         const lz = dx * sinF + dz * cosF
-        const r = Math.hypot(lx, lz)
+        const r = Math.hypot(lx, lz) / scale
         if (r < forecourtR + 0.55) return true
         if (r > 8.5) return false
         const ang = Math.atan2(lz, lx)

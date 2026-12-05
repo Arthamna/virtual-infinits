@@ -328,7 +328,6 @@ export const MONUMENTS = [
             [5.3, 5.2], [4.4, 5.7], [3.3, 5.9], [2.2, 5.8], [-10.3, 0.5], [-11, -0.2]
         ]]
     },
-    /*
     {
         // playground (jungle_gym.glb, 8.9 x 4.6 m) in the lake's left waist, between the bank and the lake path
         // (the path swings out around it, see leftWaistSwing in paths.js). Like the real park: a right-triangle
@@ -336,21 +335,15 @@ export const MONUMENTS = [
         // facing the path. Rear slides (model -z) point at the lake, the front faces the path.
         name: 'Playground',
         url: '/models/monument/jungle_gym.glb',
-        placement: { x: -22.5, z: -58.45, yaw: -Math.PI / 2 },
+        placement: { x: -40.5, z: -63.0, yaw: 0 },
+        scale: 1.22,
         pad: {
-            // model space; world corners: (-19.6, -65) by the water, (-19.6, -44.5) along the shore, (-32, -65)
-            // (rounded well inside the lake path). The access stairs come down at the model's -x end, so the pad
-            // runs ~2 m past their foot.
-            points: [[-6.55, -2.9], [13.95, -2.9], [-6.55, 9.5]],
-            // per corner, same order as points: the right angle stays tighter so the gym's corner stays on the paving;
-            // the big radius past the slides blunts that long tip (moving the corner in would clip the slides)
-            cornerRadius: [2.2, 10, 4.5],
-            // like the real playground: paving inside a low raised curb, then a wide flat concrete border.
-            // Border width per edge (shore, slanted side facing the path, stairs side); narrow on the
-            // shore side so it stays off the lake bank.
-            borderWidth: [0.2, 0.9, 0.7],
-            curbWidth: 0.15,
-            curbHeight: 0.12,
+            // scaled ~1.22x to match the larger jungle gym
+            points: [[-8.0, -3.55], [17.0, -3.55], [-8.0, 11.6]],
+            cornerRadius: [2.7, 12.2, 5.5],
+            borderWidth: [0.25, 1.05, 0.85],
+            curbWidth: 0.16,
+            curbHeight: 0.13,
             borderHeight: 0.06,
             pavingHeight: 0.05
         }
@@ -358,16 +351,13 @@ export const MONUMENTS = [
     {
         name: 'Fasor',
         url: '/models/monument/fasor.glb',
-        // right lawn next to the lake path's right waist, turned 180° from the first fit (yaw 25° -> 205°)
-        placement: { x: 27, z: -56.5, yaw: THREE.MathUtils.degToRad(205) },
+        // Octagonal paving pad only (gym equipment, pillar, and old red pull-up area hidden)
+        placement: { x: 29.8, z: -60.0, yaw: THREE.MathUtils.degToRad(198) },
         polygons: [
-            // octagonal paving + concrete border (and the pillar's base)
-            [[-10.4, -1.6], [-6.6, -4.7], [6.6, -4.7], [9.9, -2.1], [9.9, 2.8], [8.3, 5.3], [6.6, 6], [-7.1, 6], [-10.4, 3.1]],
-            // red pull-up floor with the three bars
-            [[-3.6, -11.5], [8.4, -11.5], [8.4, -6.1], [-3.6, -6.1]]
+            // octagonal paving + concrete border
+            [[-10.4, -1.6], [-6.6, -4.7], [6.6, -4.7], [9.9, -2.1], [9.9, 2.8], [8.3, 5.3], [6.6, 6], [-7.1, 6], [-10.4, 3.1]]
         ]
     }
-    */
 ]
 
 function toLocal({ x: px, z: pz, yaw }, x, z) {
@@ -528,11 +518,23 @@ let padMaterials
 // playground pad, outside in: flat concrete border -> low raised curb -> block paving
 function buildPad(pad) {
     const { points, curbWidth = 0.15, curbHeight = 0.12, borderHeight = 0.06, pavingHeight = 0.05 } = pad
-    padMaterials ??= {
-        // plain colour, not createConcreteTexture(): that one is dark grey (#7c7b74) and the border is pale in the photos
-        border: new THREE.MeshStandardMaterial({ color: 0xcdcbc5, roughness: 0.92, metalness: 0 }),
-        curb: new THREE.MeshStandardMaterial({ color: 0xaeaca6, roughness: 0.9, metalness: 0 }),
-        paving: new THREE.MeshStandardMaterial({ map: createPlaygroundPavingTexture(), roughness: 0.88, metalness: 0 })
+    if (!padMaterials) {
+        const padPBR = createPavingPBRMaps(1, 1, false)
+        padMaterials = {
+            // plain colour, not createConcreteTexture(): that one is dark grey (#7c7b74) and the border is pale in the photos
+            border: new THREE.MeshStandardMaterial({ color: 0xcdcbc5, roughness: 0.92, metalness: 0 }),
+            curb: new THREE.MeshStandardMaterial({ color: 0xaeaca6, roughness: 0.9, metalness: 0 }),
+            paving: new THREE.MeshStandardMaterial({
+                map: createPavingTexture(1, 1, false),
+                normalMap: padPBR.normalMap,
+                normalScale: new THREE.Vector2(1.25, 1.25),
+                aoMap: padPBR.aoMap,
+                aoMapIntensity: 0.8,
+                roughnessMap: padPBR.roughnessMap,
+                roughness: 0.85,
+                metalness: 0.03
+            })
+        }
     }
     const radii = padRadii(pad)
     const ring = (outer, outerR, inner, innerR) => {
@@ -546,8 +548,8 @@ function buildPad(pad) {
     const group = new THREE.Group()
     group.name = 'Pad'
     const meshes = [
-        // 2.88 m per paving repeat = 24 blocks of 12 cm, rows parallel to the shore side
-        new THREE.Mesh(extrudeFlat(roundedPolygonShape(inner, innerRadii), pavingHeight, 2.88), padMaterials.paving),
+        // 1.85 m per uni-paver tile matching the amphitheater forecourt brick scale
+        new THREE.Mesh(extrudeFlat(roundedPolygonShape(inner, innerRadii), pavingHeight, 1.85), padMaterials.paving),
         new THREE.Mesh(extrudeFlat(ring(points, radii, inner, innerRadii), curbHeight, 1.5), padMaterials.curb)
     ]
     if (pad.borderWidth) {
@@ -605,21 +607,57 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
         .then((gltf) => {
             gltf.scene.scale.setScalar(scale)
             if (pad) gltf.scene.position.y = pad.pavingHeight ?? 0.05 // stand on the paving
+            gltf.scene.updateMatrixWorld(true)
+            const tmpBox = new THREE.Box3()
+            const tmpCenter = new THREE.Vector3()
+            const tmpSize = new THREE.Vector3()
             const extraDecor = []
+
+            // Pre-pass for Fasor: keep ONLY the octagonal paving pad + its concrete border; hide all gym machines, pillar, and red pull-up area
+            let fasorInnerPaving = null
+            if (name === 'Fasor') {
+                const flatSlabs = []
+
+                gltf.scene.traverse((o) => {
+                    if (!o.isMesh) return
+                    tmpBox.setFromObject(o)
+                    tmpBox.getCenter(tmpCenter)
+                    tmpBox.getSize(tmpSize)
+                    const isOctagonPadSlab = tmpCenter.z >= -5.2 && tmpSize.y < 0.65 && tmpSize.x > 8.0 && tmpSize.z > 5.0
+                    if (isOctagonPadSlab) {
+                        flatSlabs.push({
+                            mesh: o,
+                            sx: tmpSize.x,
+                            sz: tmpSize.z
+                        })
+                    } else {
+                        o.visible = false
+                    }
+                })
+
+                // Pick the inner octagonal paving slab (by name first, else the smaller of the two large octagon slabs)
+                fasorInnerPaving =
+                    flatSlabs.find((s) => /paving|tile|brick|floor|inner/i.test(s.mesh.name) && !/border|curb|edge|concrete/i.test(s.mesh.name))?.mesh ||
+                    (flatSlabs.length >= 2
+                        ? flatSlabs.slice().sort((a, b) => a.sx * a.sz - b.sx * b.sz)[0].mesh
+                        : flatSlabs[0]?.mesh || null)
+            }
+
             gltf.scene.traverse((o) => {
-                if (!o.isMesh) return
+                if (!o.isMesh || !o.visible) return
                 o.castShadow = true
                 o.receiveShadow = true
                 if (o.material.map) o.material.map.anisotropy = 8
-                // replace baked paving pad with the jogging track's interlocking paving material
-                if (o.name === 'Paving_Blocks') {
+                // replace baked paving pad with the jogging track / amphitheater interlocking paving material
+                if (o.name === 'Paving_Blocks' || o === fasorInnerPaving) {
                     const pos = o.geometry.attributes.position
                     const uvs = new Float32Array(pos.count * 2)
-                    const sx = o.scale.x || 1
-                    const sz = o.scale.z || 1
+                    const worldPt = new THREE.Vector3()
+                    const uvFreq = o === fasorInnerPaving ? 0.18 : 0.22
                     for (let i = 0; i < pos.count; i++) {
-                        uvs[i * 2] = pos.getX(i) * sx * 0.22
-                        uvs[i * 2 + 1] = pos.getZ(i) * sz * 0.22
+                        worldPt.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld)
+                        uvs[i * 2] = worldPt.x * uvFreq
+                        uvs[i * 2 + 1] = worldPt.z * uvFreq
                     }
                     const uvAttr = new THREE.BufferAttribute(uvs, 2)
                     o.geometry.setAttribute('uv', uvAttr)
@@ -691,11 +729,16 @@ export function createMonuments() {
     const group = new THREE.Group()
     group.name = 'Monuments'
     const glowHandlers = []
+    let playgroundGroup = null
     for (const m of MONUMENTS) {
         const res = loadMonument(m, () => group.dispatchEvent({ type: 'loaded' }))
+        if (m.name === 'Playground') {
+            playgroundGroup = res.group
+        }
         group.add(res.group)
         glowHandlers.push(res.setGlow)
     }
+    group.playgroundGroup = playgroundGroup
     group.setLampGlow = (v) => {
         for (const fn of glowHandlers) fn(v)
     }

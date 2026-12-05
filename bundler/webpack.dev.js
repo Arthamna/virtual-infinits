@@ -14,7 +14,8 @@ module.exports = merge(
             open: true,
             server: 'http',
             allowedHosts: 'all',
-            compress: true,
+            // Disable gzip streaming in local dev to avoid ERR_STREAM_PREMATURE_CLOSE when refreshing during large .glb loads
+            compress: false,
             hot: false,
             watchFiles: ['src/**'],
             static:

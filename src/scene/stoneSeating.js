@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createPavingPBRMaps, createPavingTexture } from './textures'
 
 /**
  * Cast-concrete picnic sets on the lawn between the plaza and the lake: chunky U-shaped tables and cube stools,
@@ -34,36 +35,83 @@ const DEFAULT_LAYOUT = {
 }
 
 function createMottledConcreteTexture() {
-    const size = 256
+    const size = 512
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
     const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#b4b3ae'
-    ctx.fillRect(0, 0, size, size)
+
     let seed = 1337
     const rand = () => {
-        seed = (seed * 16807) % 2147483647
-        return seed / 2147483647
+        seed = (seed * 1664525 + 1013904223) >>> 0
+        return seed / 4294967296
     }
-    // soft trowel blotches, then fine speckle
-    for (let i = 0; i < 70; i++) {
+
+    // 1. Per-pixel fine cement sand grain base (crisp tactile concrete grain, no cow-spot blotches)
+    const img = ctx.createImageData(size, size)
+    const d = img.data
+    for (let i = 0; i < size * size; i++) {
+        // Triangular-ish noise for natural fine mineral grain
+        const n = (rand() + rand() - 1.0) * 20
+        const coarse = rand() < 0.08 ? (rand() - 0.5) * 34 : 0
+        const base = Math.max(95, Math.min(225, Math.round(176 + n + coarse)))
+        const p = i * 4
+        d[p] = base
+        d[p + 1] = Math.max(0, base - 1)
+        d[p + 2] = Math.max(0, base - 4)
+        d[p + 3] = 255
+    }
+    ctx.putImageData(img, 0, 0)
+
+    // 2. Very subtle seamless tonal variation (low-opacity weathering, never blotchy)
+    for (let i = 0; i < 45; i++) {
         const x = rand() * size
         const y = rand() * size
-        const r = 10 + rand() * 38
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-        const dark = rand() < 0.55
-        g.addColorStop(0, dark ? 'rgba(70,70,66,0.22)' : 'rgba(235,235,230,0.2)')
-        g.addColorStop(1, 'rgba(0,0,0,0)')
-        ctx.fillStyle = g
-        ctx.fillRect(x - r, y - r, r * 2, r * 2)
+        const r = 28 + rand() * 64
+        const dark = rand() < 0.5
+        const col = dark ? '88,88,85' : '228,228,224'
+        for (const ox of [-size, 0, size]) {
+            if (x + ox + r < 0 || x + ox - r > size) continue
+            for (const oy of [-size, 0, size]) {
+                if (y + oy + r < 0 || y + oy - r > size) continue
+                const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r)
+                g.addColorStop(0, `rgba(${col}, 0.045)`)
+                g.addColorStop(1, `rgba(${col}, 0)`)
+                ctx.fillStyle = g
+                ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2)
+            }
+        }
     }
-    for (let i = 0; i < 3000; i++) {
-        ctx.fillStyle = rand() < 0.5 ? 'rgba(60,60,56,0.18)' : 'rgba(255,255,250,0.16)'
-        ctx.fillRect(rand() * size, rand() * size, 1, 1)
+
+    // 3. Fine mineral aggregate grit (dark basalt & light quartz micro-specks)
+    for (let i = 0; i < 18000; i++) {
+        const x = rand() * size
+        const y = rand() * size
+        const s = 0.8 + rand() * 1.4
+        const pick = rand()
+        ctx.fillStyle =
+            pick < 0.45
+                ? 'rgba(72, 72, 68, 0.28)'
+                : pick < 0.82
+                    ? 'rgba(232, 230, 224, 0.24)'
+                    : 'rgba(110, 108, 102, 0.25)'
+        ctx.fillRect(x, y, s, s)
     }
+
+    // 4. Tiny cast-concrete air-void pinholes
+    for (let i = 0; i < 420; i++) {
+        const x = rand() * size
+        const y = rand() * size
+        const r = 0.6 + rand() * 1.2
+        ctx.fillStyle = 'rgba(54, 54, 50, 0.42)'
+        ctx.beginPath()
+        ctx.arc(x, y, r, 0, Math.PI * 2)
+        ctx.fill()
+    }
+
     const tex = new THREE.CanvasTexture(canvas)
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping
     tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 8
     return tex
 }
 
@@ -209,10 +257,27 @@ export function createStoneSeating(sets) {
     group.add(pads, furniture)
 
     const concreteTex = createMottledConcreteTexture()
+    const pavingPBR = createPavingPBRMaps(1, 1, false)
     const mats = {
-        concrete: new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.9, metalness: 0.02 }),
+        concrete: new THREE.MeshStandardMaterial({
+            map: concreteTex,
+            bumpMap: concreteTex,
+            bumpScale: 0.024,
+            roughnessMap: concreteTex,
+            roughness: 0.92,
+            metalness: 0.02
+        }),
         tile: new THREE.MeshStandardMaterial({ color: 0x34373a, roughness: 0.22, metalness: 0.05 }),
-        herringbone: new THREE.MeshStandardMaterial({ map: createHerringboneTexture(), roughness: 0.86, metalness: 0.02 }),
+        herringbone: new THREE.MeshStandardMaterial({
+            map: createPavingTexture(1, 1, false),
+            normalMap: pavingPBR.normalMap,
+            normalScale: new THREE.Vector2(1.25, 1.25),
+            aoMap: pavingPBR.aoMap,
+            aoMapIntensity: 0.8,
+            roughnessMap: pavingPBR.roughnessMap,
+            roughness: 0.85,
+            metalness: 0.03
+        }),
         band: new THREE.MeshStandardMaterial({ map: createBandTexture(), roughness: 0.88, metalness: 0.02 }),
         edge: new THREE.MeshStandardMaterial({ color: 0xc9c7c1, roughness: 0.9, metalness: 0.02 })
     }
@@ -249,7 +314,7 @@ export function createStoneSeating(sets) {
             if (side) strip.rotation.y = Math.PI / 2
             pad.add(strip)
         }
-        const inner = flatBox(pw - 2 * BAND_W, pd - 2 * BAND_W, bandH, mats.herringbone, 1.6, 1.6)
+        const inner = flatBox(pw - 2 * BAND_W, pd - 2 * BAND_W, bandH, mats.herringbone, 1.85, 1.85)
         inner.position.y += 0.002 // clear of the band joints
         pad.add(inner)
 

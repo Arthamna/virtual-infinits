@@ -214,13 +214,11 @@ export function createInfinitsParkScene() {
     innerParkGroup.add(lampPosts.group)
 
     const amphitheater = createParkAmphitheater({
-        // across the lake path from the playground, beside its slides end (drone photo), facing away from the lake:
-        // the seats back onto the path and the stage opens inland. The path bends lakeward here (paths.js) to make
-        // room; the stage's far edge stops just inside the perimeter walk (x = -40.5)
-        centerX: -36.6,
+        centerX: -36.8,
         centerZ: -43.5,
-        facingAngle: Math.PI,
-        arcHalf: 0.86
+        facingAngle: -0.56,
+        arcHalf: 0.86,
+        scale: 1.22
     })
     innerParkGroup.add(amphitheater.group)
 
@@ -283,8 +281,24 @@ export function createInfinitsParkScene() {
         vegetation,
         trees: realisticTrees.group,
         walk: {
-            walkables: [plaza.group, paths.walkwayMesh, grass.groundMesh, amphitheater.group, pullUpStation.padMesh, stoneSeating.pads],
-            obstacles: [railingsGroup, signage, totem, lamps.group, lampPosts.group, stoneSeating.furniture],
+            walkables: [
+                plaza.group,
+                paths.walkwayMesh,
+                grass.groundMesh,
+                amphitheater.group,
+                pullUpStation.padMesh,
+                stoneSeating.pads,
+                ...(monument.playgroundGroup ? [monument.playgroundGroup] : [])
+            ],
+            obstacles: [
+                railingsGroup,
+                signage,
+                totem,
+                lamps.group,
+                lampPosts.group,
+                stoneSeating.furniture,
+                ...(monument.playgroundGroup ? [monument.playgroundGroup] : [])
+            ],
             start: new THREE.Vector3(-2.5, 0, 5.2),
             startDir: new THREE.Vector3(0.12, 0, -1).normalize()
         },

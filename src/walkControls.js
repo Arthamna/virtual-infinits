@@ -27,8 +27,8 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, s
 
     const isLocked = () => document.pointerLockElement === domElement
 
-    const groundAt = (x, z) => {
-        downRay.ray.origin.set(x, 30, z)
+    const groundAt = (x, z, fromY = 30) => {
+        downRay.ray.origin.set(x, fromY, z)
         const hit = downRay.intersectObjects(walkables, true)[0]
         return hit ? hit.point.y : null
     }
@@ -36,7 +36,8 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, s
     const tryMove = (dx, dz) => {
         const len = Math.hypot(dx, dz)
         if (len === 0) return null
-        const y = groundAt(feet.x + dx, feet.z + dz)
+        // Cast from just above step height so the player can walk under playground tower roofs while climbing stairs
+        const y = groundAt(feet.x + dx, feet.z + dz, feet.y + 1.15)
         if (y === null) return null
         // Allow stepping up smoothly when grounded, or moving over lower terrain while jumping
         if (grounded && y - feet.y > MAX_STEP) return null
@@ -133,7 +134,7 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, s
 
             delta.copy(forward).multiplyScalar(move).addScaledVector(right, strafe)
             const moving = delta.lengthSq() > 0
-            let floorY = groundAt(feet.x, feet.z) ?? feet.y
+            let floorY = groundAt(feet.x, feet.z, feet.y + 1.15) ?? feet.y
 
             if (moving) {
                 delta.normalize().multiplyScalar(speed * dt)
