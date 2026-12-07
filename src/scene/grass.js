@@ -206,7 +206,7 @@ export function createParkGrass({
         return seed / 4294967296
     }
 
-    const maxGrassBlades = 40000
+    const maxGrassBlades = 22000
     const grassBlades = new THREE.InstancedMesh(tuftGeo, bladeMat, maxGrassBlades)
     grassBlades.receiveShadow = true
     const dummy = new THREE.Object3D()
@@ -223,7 +223,7 @@ export function createParkGrass({
 
         dummy.position.set(x, -0.04, z)
         dummy.rotation.set((nextRand() - 0.5) * 0.14, nextRand() * Math.PI * 2, (nextRand() - 0.5) * 0.14)
-        const sXZ = 0.85 + nextRand() * 0.65
+        const sXZ = 0.95 + nextRand() * 0.72
         const sY = 0.78 + nextRand() * 0.72
         dummy.scale.set(sXZ, sY, sXZ)
         dummy.updateMatrix()

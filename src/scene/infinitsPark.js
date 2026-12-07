@@ -72,7 +72,7 @@ export function createInfinitsParkScene() {
         map: grassTex,
         bumpMap: grassTex,
         bumpScale: 0.18,
-        color: 0xd4c2b2,
+        color: 0xc4d4bc,
         roughness: 1.0,
         metalness: 0.0,
         specularIntensity: 0.0,
@@ -120,16 +120,16 @@ export function createInfinitsParkScene() {
                 float nFine = gNoise(gPos * 2.4);
                 float nMicro = gNoise(gPos * 6.5);
 
-                // Dark brown loam / clay soil patches
+                // Deep dark forest turf patches
                 float soilMask = smoothstep(0.52, 0.84, nMacro) * (0.60 + 0.40 * nDetail);
-                // Gritty earth patches
+                // Olive / mossy turf patches
                 float dryMask = smoothstep(0.50, 0.78, gNoise(gPos * 0.11 + vec2(14.3, -8.7)));
-                // Deep wet dark humus patches
+                // Deep shaded dark moss patches
                 float dampMask = smoothstep(0.22, 0.52, 1.0 - nMacro);
 
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.16, 0.10), soilMask * 0.68);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.24, 0.15), dryMask * 0.38);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.085, 0.05), dampMask * 0.48);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.20, 0.08), soilMask * 0.68);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.28, 0.12), dryMask * 0.38);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.12, 0.045), dampMask * 0.48);
                 diffuseColor.rgb *= (0.74 + 0.38 * nDetail) * (0.80 + 0.40 * nFine) * (0.86 + 0.28 * nMicro);`
             )
     }
@@ -303,6 +303,7 @@ export function createInfinitsParkScene() {
 
     return {
         group,
+        monument,
         vegetation,
         trees: realisticTrees.group,
         lakeDeck,

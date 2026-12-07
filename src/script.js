@@ -11,23 +11,132 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import GUI from 'lil-gui'
 import { createInfinitsParkScene } from './scene/infinitsPark'
 import { createWalkControls } from './walkControls'
 import { setMaxTextureAnisotropy } from './scene/textures'
+import { createParkUI } from './ui'
 
-const container = document.createElement('div')
-document.body.appendChild(container)
+const PARK_LOCATIONS = [
+    {
+        id: 'default',
+        label: 'Default',
+        title: 'InfinITS Park — Panorama Utama',
+        desc: 'Tampilan keseluruhan taman, plaza, dan danau tengah · Drag untuk putar · Scroll untuk zoom',
+        cam: [20, 22, 24],
+        target: [0, 1.5, -26]
+    },
+    {
+        id: 'plaza',
+        label: 'Plaza & Sign',
+        title: 'Plaza & Papan Nama InfinITS',
+        desc: 'Gerbang masuk utama menghadap langsung ke papan nama InfinITS Park & totem Tekno Sains',
+        cam: [-6.5, 3.2, 10.5],
+        target: [1.2, 2.2, -2.2]
+    },
+    {
+        id: 'lake',
+        label: 'Danau',
+        title: 'Danau Tengah & Angsa',
+        desc: 'Area danau dengan pantulan langit, kawanan angsa, dan jalur tepi danau',
+        cam: [18, 7.5, -24],
+        target: [-5.5, -0.5, -52]
+    },
+    {
+        id: 'dock',
+        label: 'Dock',
+        title: 'Dock Danau Utara',
+        desc: 'Anjungan tepi danau di ujung utara dengan lengkungan pipa biru-kuning',
+        cam: [-11.5, 4.2, -93.5],
+        target: [-1.8, 0.4, -104.5]
+    },
+    {
+        id: 'amphitheater',
+        label: 'Amfiteater',
+        title: 'Amfiteater Terbuka',
+        desc: 'Tribun beton melengkung yang menghadap ke jalur jogging dan danau',
+        cam: [-24.5, 6.2, -31.5],
+        target: [-36.5, 1.0, -43.5]
+    },
+    {
+        id: 'playground',
+        label: 'Playground',
+        title: 'Area Bermain Anak',
+        desc: 'Wahana jungle gym dan perosotan di sisi barat danau',
+        cam: [-27.5, 6.5, -52.0],
+        target: [-40.5, 1.5, -63.0]
+    },
+    {
+        id: 'pullup',
+        label: 'Pull-Up',
+        title: 'Pull-Up Station',
+        desc: 'Area kebugaran outdoor di sisi timur danau',
+        cam: [20.5, 4.8, -44.5],
+        target: [10.2, 1.3, -53.8]
+    },
+    {
+        id: 'seating',
+        label: 'Area Duduk',
+        title: 'Meja & Bangku Batu',
+        desc: 'Area duduk beton dengan meja piknik di antara plaza dan danau',
+        cam: [31.5, 4.2, 3.2],
+        target: [24.2, 0.6, -5.4]
+    },
+    {
+        id: 'monument-left',
+        label: 'Batu Barat',
+        title: 'Taman Batu Barat',
+        desc: 'Monumen batu taman di sudut barat laut',
+        cam: [-21.5, 6.5, -96.5],
+        target: [-33.0, 2.0, -109.5]
+    },
+    {
+        id: 'monument-right',
+        label: 'Batu Timur',
+        title: 'Taman Batu Timur',
+        desc: 'Monumen batu dan tiang bendera di sudut timur laut',
+        cam: [19.5, 6.5, -96.0],
+        target: [31.5, 2.0, -109.0]
+    }
+]
+
+const TIME_PRESETS = [
+    { id: 'morning', label: 'Pagi', hour: 8.2 },
+    { id: 'noon', label: 'Siang', hour: 12.2 },
+    { id: 'dusk', label: 'Senja', hour: 17.45 },
+    { id: 'night', label: 'Malam', hour: 20.0 }
+]
+
+const parkUI = createParkUI({
+    locations: PARK_LOCATIONS,
+    timePresets: TIME_PRESETS,
+    onSelectLocation: (loc) => focusLocation(loc, 1150),
+    onChangeMode: (mode, opts) => setViewMode(mode, opts),
+    onSelectTime: (hour) => {
+        simplify.normalHour = hour
+        timeOfDay.hour = hour
+        applyTimeOfDay(hour)
+        updateEnvironment()
+    },
+    onToggleSimplify: (on) => setSimplifyMode(on),
+    onTakePhoto: () => takePhoto()
+})
+
+const container = parkUI.viewportFrame
+const getViewportSize = () => ({
+    width: Math.max(1, container.clientWidth),
+    height: Math.max(1, container.clientHeight)
+})
 
 const scene = new THREE.Scene()
 scene.fog = new THREE.FogExp2(0xd99b76, 0.0022)
 
-const MIN_DPR = Math.min(window.devicePixelRatio, 1.35)
-const MAX_DPR = 2
+const MIN_DPR = 1.0
+const MAX_DPR = 1.5
 let currentDpr = Math.min(window.devicePixelRatio, MAX_DPR)
+const initSize = getViewportSize()
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
 renderer.setPixelRatio(currentDpr)
-renderer.setSize(window.innerWidth, window.innerHeight)
+renderer.setSize(initSize.width, initSize.height)
 renderer.outputColorSpace = THREE.SRGBColorSpace
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 0.84
@@ -41,7 +150,7 @@ container.appendChild(renderer.domElement)
 
 const PARK_SCALE = 1.6
 
-const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 5000)
+const camera = new THREE.PerspectiveCamera(44, initSize.width / initSize.height, 0.5, 5000)
 camera.position.set(6 * PARK_SCALE, 5.5 * PARK_SCALE, 17 * PARK_SCALE)
 scene.add(camera)
 
@@ -90,7 +199,7 @@ const sunLight = new THREE.DirectionalLight(0xffa860, 1.15)
 sunLight.target.position.set(0, 0, -56 * PARK_SCALE)
 scene.add(sunLight.target)
 sunLight.castShadow = true
-sunLight.shadow.mapSize.set(4096, 4096)
+sunLight.shadow.mapSize.set(2048, 2048)
 sunLight.shadow.camera.near = 15
 sunLight.shadow.camera.far = 185 * PARK_SCALE
 sunLight.shadow.camera.left = -44 * PARK_SCALE
@@ -138,18 +247,42 @@ function applyTimeOfDay(hour) {
     park.setSun(sunPosition, sunLight.color)
 }
 
+const viewState = { mode: 'web' }
+let renderingPaused = true
+let warmupTimer = null
+function scheduleWarmupRender(delay = 80) {
+    if (!renderingPaused) return
+    clearTimeout(warmupTimer)
+    warmupTimer = setTimeout(async () => {
+        if (!renderingPaused) return
+        renderer.shadowMap.needsUpdate = true
+        if (renderer.compileAsync) {
+            await renderer.compileAsync(scene, camera).catch(() => {})
+        }
+        if (!renderingPaused) return
+        composer.render()
+        composer.render()
+    }, delay)
+}
+
 park.vegetation.addEventListener('loaded', () => {
     renderer.shadowMap.needsUpdate = true
+    scheduleWarmupRender(120)
 })
 park.trees.addEventListener('loaded', () => {
     renderer.shadowMap.needsUpdate = true
+    scheduleWarmupRender(120)
 })
+park.monument.addEventListener('loaded', () => {
+    renderer.shadowMap.needsUpdate = true
+    scheduleWarmupRender(120)
+})
+// Pre-render the base scene during the 1s pause (2.4s-3.4s) after welcome text finishes animating
+scheduleWarmupRender(2450)
 
 const timeOfDay = { hour: 17.45 } // always sunny midday
 applyTimeOfDay(timeOfDay.hour)
 updateEnvironment()
-
-const viewState = { mode: 'walk' }
 
 // 4K still from the same angle as the reference photo: standing in front of the plaza steps,
 // left of centre, looking across at the sign. The live view is restored afterwards.
@@ -195,40 +328,37 @@ function takePhoto() {
     camera.fov = saved.fov
     camera.aspect = saved.aspect
     camera.updateProjectionMatrix()
+    const restoreSize = getViewportSize()
     renderer.setPixelRatio(saved.pixelRatio)
-    renderer.setSize(window.innerWidth, window.innerHeight)
+    renderer.setSize(restoreSize.width, restoreSize.height)
     composer.setPixelRatio(saved.pixelRatio)
-    composer.setSize(window.innerWidth, window.innerHeight)
+    composer.setSize(restoreSize.width, restoreSize.height)
     controls.enabled = saved.controls
 }
-// the full scene panel was removed; keep a minimal one just for the photo button
-const gui = new GUI({ title: 'Scene' })
-gui.add({ takePhoto }, 'takePhoto').name('Take 4K photo')
 
 // simplify mode for slow GPUs: swaps the heavy caustics/fresnel water shader for a plain glossy surface,
 // turns off sun shadows, ambient occlusion, bloom and god-rays, and pins the time to noon.
 // Lights stay on. Unticking restores the normal time and effects.
 const simplify = { on: false, normalHour: timeOfDay.hour }
-gui.add(simplify, 'on')
-    .name('Simplify mode')
-    .onChange((on) => {
-        timeOfDay.hour = on ? 12 : simplify.normalHour
-        applyTimeOfDay(timeOfDay.hour)
-        updateEnvironment()
-        park.setSimpleWater(on)
-        sunLight.castShadow = !on
-        renderer.shadowMap.needsUpdate = true
-        aoPass.enabled = !on
-        bloomPass.enabled = !on
-    })
+function setSimplifyMode(on) {
+    simplify.on = on
+    timeOfDay.hour = on ? 12 : simplify.normalHour
+    applyTimeOfDay(timeOfDay.hour)
+    updateEnvironment()
+    park.setSimpleWater(on)
+    sunLight.castShadow = !on
+    renderer.shadowMap.needsUpdate = true
+    aoPass.enabled = !on
+    bloomPass.enabled = !on
+}
 
 // MSAA target: the composer otherwise drops the canvas antialiasing
 const composer = new EffectComposer(
     renderer,
-    new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 })
+    new THREE.WebGLRenderTarget(initSize.width, initSize.height, { type: THREE.HalfFloatType, samples: 2 })
 )
 composer.addPass(new RenderPass(scene, camera))
-const aoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight)
+const aoPass = new GTAOPass(scene, camera, initSize.width, initSize.height)
 aoPass.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1, scale: 1.2, samples: 8 })
 aoPass.enabled = false // off by default for high FPS; toggleable via GUI or enabled in 4K photo
 let noAOMeshes = []
@@ -256,14 +386,14 @@ aoPass._overrideVisibility = function () {
 }
 composer.addPass(aoPass)
 const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
+    new THREE.Vector2(Math.floor(initSize.width / 2), Math.floor(initSize.height / 2)),
     0.04,
     0.25,
     1.1
 )
 bloomPass.enabled = false
 composer.addPass(bloomPass)
-const smaaPass = new SMAAPass(window.innerWidth * currentDpr, window.innerHeight * currentDpr)
+const smaaPass = new SMAAPass(initSize.width * currentDpr, initSize.height * currentDpr)
 smaaPass.enabled = false
 composer.addPass(smaaPass)
 
@@ -325,7 +455,7 @@ godRaysPass.enabled = false
 composer.addPass(godRaysPass)
 composer.addPass(new OutputPass())
 composer.setPixelRatio(currentDpr)
-composer.setSize(window.innerWidth, window.innerHeight)
+composer.setSize(initSize.width, initSize.height)
 
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.set(0, 1.85 * PARK_SCALE, -2.2 * PARK_SCALE)
@@ -352,7 +482,7 @@ const flyRight = new THREE.Vector3()
 const flyMove = new THREE.Vector3()
 
 function cancelIntroAndEnableControls() {
-    if (!controls.enabled && viewState.mode === 'god') {
+    if (!controls.enabled && viewState.mode === 'web') {
         TWEEN.removeAll()
         controls.enabled = true
         setOrbitControlsLimits()
@@ -360,7 +490,7 @@ function cancelIntroAndEnableControls() {
 }
 
 window.addEventListener('keydown', (e) => {
-    if (viewState.mode !== 'god') return
+    if (viewState.mode !== 'web') return
     const code = e.code
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyQ', 'KeyC', 'ShiftLeft', 'ShiftRight'].includes(code)) {
         cancelIntroAndEnableControls()
@@ -418,7 +548,7 @@ function introAnimation() {
         .easing(TWEEN.Easing.Quartic.InOut)
         .start()
         .onComplete(function () {
-            controls.enabled = viewState.mode === 'god'
+            controls.enabled = viewState.mode === 'web'
             setOrbitControlsLimits()
             TWEEN.remove(this)
         })
@@ -435,27 +565,29 @@ const walk = createWalkControls({
     ...park.walk
 })
 const walkHint = document.createElement('div')
-walkHint.textContent = 'Klik layar untuk lihat sekitar · WASD jalan/berenang · Space lompat/naik · C menyelam · Shift lari · V ganti mode · ESC lepas kursor'
+walkHint.textContent = 'Klik di dalam frame untuk lihat sekitar · WASD jalan/berenang · Space lompat/naik · C menyelam · Shift lari · V ganti mode · ESC lepas kursor'
 Object.assign(walkHint.style, {
-    position: 'fixed',
-    bottom: '16px',
+    position: 'absolute',
+    bottom: '14px',
     left: '50%',
     transform: 'translateX(-50%)',
     padding: '6px 12px',
-    borderRadius: '6px',
-    background: 'rgba(0,0,0,0.45)',
+    borderRadius: '8px',
+    background: 'rgba(0,0,0,0.55)',
     color: '#fff',
     fontFamily: 'system-ui, sans-serif',
-    fontSize: '13px',
+    fontSize: '12px',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
     display: 'none'
 })
-document.body.appendChild(walkHint)
+container.appendChild(walkHint)
 
 
 const crosshair = document.createElement('div')
 crosshair.textContent = '+'
 Object.assign(crosshair.style, {
-    position: 'fixed',
+    position: 'absolute',
     top: '50%',
     left: '50%',
     transform: 'translate(-50%, -50%)',
@@ -468,37 +600,61 @@ Object.assign(crosshair.style, {
     userSelect: 'none',
     zIndex: '1000'
 })
-document.body.appendChild(crosshair)
+container.appendChild(crosshair)
 
-const modeBtn = document.createElement('button')
-Object.assign(modeBtn.style, {
-    position: 'fixed',
-    top: '14px',
-    right: '14px',
-    zIndex: '1001',
-    padding: '8px 14px',
-    borderRadius: '8px',
-    border: '1px solid rgba(255,255,255,0.22)',
-    background: 'rgba(18, 24, 32, 0.72)',
-    color: '#ffffff',
-    fontFamily: 'system-ui, sans-serif',
-    fontSize: '13px',
-    fontWeight: '600',
-    cursor: 'pointer',
-    backdropFilter: 'blur(6px)'
-})
-modeBtn.addEventListener('click', () => {
-    setViewMode(viewState.mode === 'walk' ? 'god' : 'walk')
-})
-document.body.appendChild(modeBtn)
+function focusLocation(loc, duration = 1150) {
+    if (viewState.mode !== 'web') {
+        setViewMode('web', { initial: true })
+    }
+    TWEEN.removeAll()
+    controls.enabled = false
+
+    const endCam = {
+        x: loc.cam[0] * PARK_SCALE,
+        y: loc.cam[1] * PARK_SCALE,
+        z: loc.cam[2] * PARK_SCALE
+    }
+    const endTarget = {
+        x: loc.target[0] * PARK_SCALE,
+        y: loc.target[1] * PARK_SCALE,
+        z: loc.target[2] * PARK_SCALE
+    }
+
+    if (duration <= 0) {
+        camera.position.set(endCam.x, endCam.y, endCam.z)
+        controls.target.set(endTarget.x, endTarget.y, endTarget.z)
+        setOrbitControlsLimits()
+        controls.enabled = true
+        controls.update()
+        return
+    }
+
+    new TWEEN.Tween(camera.position, true)
+        .to(endCam, duration)
+        .easing(TWEEN.Easing.Quartic.InOut)
+        .start()
+
+    new TWEEN.Tween(controls.target, true)
+        .to(endTarget, duration)
+        .easing(TWEEN.Easing.Quartic.InOut)
+        .onUpdate(() => camera.lookAt(controls.target))
+        .onComplete(() => {
+            camera.lookAt(controls.target)
+            setOrbitControlsLimits()
+            controls.enabled = true
+            controls.update()
+        })
+        .start()
+}
 
 window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyV') {
-        setViewMode(viewState.mode === 'walk' ? 'god' : 'walk')
+        setViewMode(viewState.mode === 'walk' ? 'web' : 'walk')
     }
 })
 
-function setViewMode(mode) {
+function setViewMode(mode, { fromWelcome = false, initial = false } = {}) {
+    if (fromWelcome) renderingPaused = false
     viewState.mode = mode
     if (mode === 'walk') {
         TWEEN.removeAll()
@@ -506,22 +662,33 @@ function setViewMode(mode) {
         camera.fov = 70
         camera.updateProjectionMatrix()
         walk.enable()
+        if (fromWelcome) composer.render()
     } else {
         walk.disable()
         camera.fov = 44
         camera.updateProjectionMatrix()
-        const p = walk.position
-        controls.target.set(p.x, 1, p.z)
-        camera.position.set(p.x + 10, 12, p.z + 16)
         setOrbitControlsLimits()
         controls.enabled = true
+        parkUI.setActiveLocation('default')
+        if (initial) {
+            camera.position.set(32 * PARK_SCALE, 34 * PARK_SCALE, 42 * PARK_SCALE)
+            controls.target.set(0, 1.5 * PARK_SCALE, -26 * PARK_SCALE)
+            controls.update()
+        } else if (fromWelcome) {
+            camera.position.set(32 * PARK_SCALE, 34 * PARK_SCALE, 42 * PARK_SCALE)
+            controls.target.set(0, 1.5 * PARK_SCALE, -26 * PARK_SCALE)
+            controls.update()
+            focusLocation(PARK_LOCATIONS[0], 1500)
+        } else {
+            focusLocation(PARK_LOCATIONS[0], 0)
+        }
     }
     walkHint.style.display = mode === 'walk' ? 'block' : 'none'
     crosshair.style.display = mode === 'walk' ? 'block' : 'none'
-    modeBtn.textContent = mode === 'walk' ? 'Mode: First Person (V)' : 'Mode: Orbit / God (V)'
+    parkUI.setMode(mode)
 }
 
-setViewMode('walk')
+setViewMode('web', { initial: true })
 
 function applyViewportSize(width, height, dpr) {
     renderer.setPixelRatio(dpr)
@@ -532,16 +699,18 @@ function applyViewportSize(width, height, dpr) {
     smaaPass.setSize(Math.floor(width * dpr), Math.floor(height * dpr))
 }
 
-window.addEventListener('resize', () => {
-    const width = window.innerWidth
-    const height = window.innerHeight
+function handleViewportResize() {
+    const { width, height } = getViewportSize()
     camera.aspect = width / height
     camera.updateProjectionMatrix()
 
     const maxAllowed = Math.min(window.devicePixelRatio, MAX_DPR)
     currentDpr = THREE.MathUtils.clamp(currentDpr, MIN_DPR, maxAllowed)
     applyViewportSize(width, height, currentDpr)
-})
+}
+
+window.addEventListener('resize', handleViewportResize)
+new ResizeObserver(handleViewportResize).observe(container)
 
 function exportParkToGLB() {
     const exporter = new GLTFExporter()
@@ -618,15 +787,16 @@ function updateAdaptiveQuality(dt) {
 
     const maxAllowed = Math.min(window.devicePixelRatio, MAX_DPR)
     let nextDpr = currentDpr
-    if (avgFps < 45 && currentDpr > MIN_DPR) {
+    if (avgFps < 52 && currentDpr > MIN_DPR) {
         nextDpr = Math.max(MIN_DPR, Math.round((currentDpr - DPR_STEP) * 4) / 4)
-    } else if (avgFps > 58 && currentDpr < maxAllowed) {
+    } else if (avgFps > 59 && currentDpr < maxAllowed) {
         nextDpr = Math.min(maxAllowed, Math.round((currentDpr + DPR_STEP) * 4) / 4)
     }
 
     if (nextDpr !== currentDpr) {
         currentDpr = nextDpr
-        applyViewportSize(window.innerWidth, window.innerHeight, currentDpr)
+        const { width, height } = getViewportSize()
+        applyViewportSize(width, height, currentDpr)
     }
 }
 
@@ -634,6 +804,11 @@ function renderLoop() {
     const elapsed = clock.getElapsedTime()
     const dt = Math.min(0.1, elapsed - lastElapsed)
     lastElapsed = elapsed
+
+    if (renderingPaused) {
+        requestAnimationFrame(renderLoop)
+        return
+    }
 
     updateAdaptiveQuality(dt)
 

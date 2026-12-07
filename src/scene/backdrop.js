@@ -203,7 +203,7 @@ export function createBackdrop(perimeterBounds) {
             map: groundTex,
             bumpMap: groundTex,
             bumpScale: 0.12,
-            color: 0xcab8a6,
+            color: 0xb4c6aa,
             roughness: 1.0,
             metalness: 0.0,
             specularIntensity: 0.0,

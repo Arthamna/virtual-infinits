@@ -613,6 +613,44 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
             const tmpSize = new THREE.Vector3()
             const extraDecor = []
 
+            // Pre-pass for Monument_Kiriatas: rotate the rock planter 180° toward the narrow tip of the teardrop pad,
+            // and mount the Sign_* meshes flush on the new front-facing wall under the main rock.
+            if (name === 'Monument_Kiriatas') {
+                const monRoot = gltf.scene.getObjectByName('Monument_Root')
+                if (monRoot) {
+                    const rockPlanterGroup = new THREE.Group()
+                    rockPlanterGroup.name = 'Kiriatas_RockPlanter_Pivot'
+                    const signGroup = new THREE.Group()
+                    signGroup.name = 'Kiriatas_Sign_Pivot'
+
+                    const children = [...monRoot.children]
+                    for (const child of children) {
+                        if (child.name.startsWith('Sign_')) {
+                            signGroup.add(child)
+                        } else {
+                            rockPlanterGroup.add(child)
+                        }
+                    }
+
+                    rockPlanterGroup.rotation.y = Math.PI
+                    rockPlanterGroup.position.set(-0.55, 0, -0.1)
+                    monRoot.add(rockPlanterGroup)
+
+                    // Center signGroup around its own local bounding box center, then place & align it flush on the new front wall
+                    const signBox = new THREE.Box3().setFromObject(signGroup)
+                    const signCenter = new THREE.Vector3()
+                    signBox.getCenter(signCenter)
+                    for (const sChild of signGroup.children) {
+                        sChild.position.sub(signCenter)
+                    }
+                    signGroup.rotation.y = -0.72
+                    signGroup.position.set(-1.01, signCenter.y, 1.14)
+                    monRoot.add(signGroup)
+
+                    gltf.scene.updateMatrixWorld(true)
+                }
+            }
+
             // Pre-pass for Fasor: keep ONLY the octagonal paving pad + its concrete border; hide all gym machines, pillar, and red pull-up area
             let fasorInnerPaving = null
             if (name === 'Fasor') {

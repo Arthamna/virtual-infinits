@@ -211,6 +211,41 @@ function createLetterShape(char, isTallCap = true) {
     }
 }
 
+export function createInfinitsWordmarkSVG() {
+    const word = 'InfinITS Park'
+    let cursorX = 0
+    const letterGap = 0.16
+    const topY = 1.66
+    const totalH = 1.66
+    const paths = []
+
+    const contourToSvg = (pts) =>
+        pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${(cursorX + p.x).toFixed(3)} ${(topY - Math.max(0, p.y)).toFixed(3)}`).join(' ') + ' Z'
+
+    for (let idx = 0; idx < word.length; idx++) {
+        const ch = word[idx]
+        if (ch === ' ') {
+            cursorX += 0.42
+            continue
+        }
+        const fill = idx >= 9 ? '#f0b000' : '#257ee8'
+        const { shape, width } = createLetterShape(ch, idx >= 5)
+        const shapes = Array.isArray(shape) ? shape : [shape]
+
+        for (const sh of shapes) {
+            let d = contourToSvg(sh.getPoints(14))
+            if (sh.holes?.length) {
+                for (const h of sh.holes) d += ' ' + contourToSvg(h.getPoints(14))
+            }
+            paths.push(`<path class="park-sign-glyph" style="--glyph-i:${idx}" d="${d}" fill="${fill}" fill-rule="evenodd"/>`)
+        }
+        cursorX += width + letterGap
+    }
+
+    const totalW = Math.max(1, cursorX - letterGap)
+    return `<svg class="park-sign-logo" viewBox="0 0 ${totalW.toFixed(2)} ${totalH.toFixed(2)}" xmlns="http://www.w3.org/2000/svg" aria-label="InfinITS Park">${paths.join('')}</svg>`
+}
+
 export function createInfinitsSignage() {
     const group = new THREE.Group()
 

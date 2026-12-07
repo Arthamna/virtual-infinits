@@ -1,4 +1,5 @@
 const path = require('path')
+const express = require('express')
 const { merge } = require('webpack-merge')
 const commonConfiguration = require('./webpack.common.js')
 
@@ -18,6 +19,22 @@ module.exports = merge(
             compress: false,
             hot: false,
             watchFiles: ['src/**'],
+            setupMiddlewares: (middlewares) => {
+                // Serve large .glb models directly from disk before webpack-dev-middleware memfs streaming
+                middlewares.unshift(
+                    {
+                        name: 'static-models-3d',
+                        path: '/models/3d',
+                        middleware: express.static(path.join(__dirname, '../3d'))
+                    },
+                    {
+                        name: 'static-models',
+                        path: '/models',
+                        middleware: express.static(path.join(__dirname, '../static/models'))
+                    }
+                )
+                return middlewares
+            },
             static:
             {
                 watch: false,
