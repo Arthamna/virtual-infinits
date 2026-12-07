@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { lodLevels, LOD_DISTANCES, rechunk } from './lod'
 import { createConcreteTexture } from './textures'
 import { makePlaqueGlyph } from './plaqueGlyphs'
 
@@ -363,23 +365,32 @@ export function createPathLamps({ leftEdge, rightEdge, curbW, spacing = 10 }) {
         innerGlowMat = template.userData.innerGlowMat
         template.updateMatrixWorld(true)
 
-        // Group child meshes by geometry so shared parts (posts, bolts, walls) use a single InstancedMesh
-        const partsByGeo = new Map()
+        // Bake the template's parts into one geometry per material, so each lamp cell is a few draw calls
+        // (one per material) instead of one per part. Draw calls cost GPU time on integrated GPUs.
+        const partsByMat = new Map()
         template.traverse((obj) => {
             if (!obj.isMesh) return
-            let entry = partsByGeo.get(obj.geometry)
+            const key = `${obj.material.uuid}|${obj.castShadow}|${obj.receiveShadow}`
+            let entry = partsByMat.get(key)
             if (!entry) {
                 entry = {
-                    geometry: obj.geometry,
+                    geometries: [],
                     material: obj.material,
                     castShadow: obj.castShadow,
                     receiveShadow: obj.receiveShadow,
-                    localMatrices: []
+                    localMatrices: [new THREE.Matrix4()]
                 }
-                partsByGeo.set(obj.geometry, entry)
+                partsByMat.set(key, entry)
             }
-            entry.localMatrices.push(obj.matrixWorld.clone())
+            const g = (obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()).applyMatrix4(obj.matrixWorld)
+            for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name)
+            entry.geometries.push(g)
         })
+        for (const entry of partsByMat.values()) {
+            entry.geometry = mergeGeometries(entry.geometries, false)
+            entry.geometries.forEach((g) => g.dispose())
+        }
+        const partsByGeo = new Map([...partsByMat.values()].map((e) => [e.geometry, e]))
 
         const lampMat = new THREE.Matrix4()
         const finalMat = new THREE.Matrix4()
@@ -407,6 +418,11 @@ export function createPathLamps({ leftEdge, rightEdge, curbW, spacing = 10 }) {
             }
             inst.instanceMatrix.needsUpdate = true
             group.add(inst)
+            // simplified geometry past a few metres (park units), never culled so the lamp line stays visible
+            rechunk(inst, {
+                cellSize: 36,
+                levels: lodLevels(part.geometry, false, LOD_DISTANCES.small)
+            })
         }
 
         // Warm PointLights on every 2nd lamp to illuminate the path without hurting FPS

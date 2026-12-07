@@ -15,6 +15,7 @@ import { createInfinitsParkScene } from './scene/infinitsPark'
 import { createWalkControls } from './walkControls'
 import { setMaxTextureAnisotropy } from './scene/textures'
 import { createParkUI } from './ui'
+import { ChunkLOD } from './scene/lod'
 
 const PARK_LOCATIONS = [
     {
@@ -64,6 +65,14 @@ const PARK_LOCATIONS = [
         desc: 'Wahana jungle gym dan perosotan di sisi barat danau',
         cam: [-27.5, 6.5, -52.0],
         target: [-40.5, 1.5, -63.0]
+    },
+    {
+        id: 'gym',
+        label: 'Alat Gym',
+        title: 'Area Alat Gym Outdoor',
+        desc: 'Lima alat fitnes di atas pad paving oktagonal: chest press, shoulder press, sepeda statis, back stretch, dan elliptical walker',
+        cam: [37.5, 6.0, -49.0],
+        target: [29.8, 1.0, -60.0]
     },
     {
         id: 'pullup',
@@ -130,7 +139,8 @@ const getViewportSize = () => ({
 const scene = new THREE.Scene()
 scene.fog = new THREE.FogExp2(0xd99b76, 0.0022)
 
-const MIN_DPR = 1.0
+// adaptive resolution may drop below 1 on weak integrated GPUs; it climbs back when FPS allows
+const MIN_DPR = 0.75
 const MAX_DPR = 1.5
 let currentDpr = Math.min(window.devicePixelRatio, MAX_DPR)
 const initSize = getViewportSize()
@@ -218,6 +228,38 @@ const park = createInfinitsParkScene()
 park.group.scale.setScalar(PARK_SCALE)
 scene.add(park.group)
 
+// Local lights (sign uplights, monument area lights) only light a few metres, but three.js evaluates
+// every light for every pixel of every lit material. Each group is switched on only while the camera
+// is near it. Groups switch as a whole, so only a few shader variants exist.
+const LOCAL_LIGHT_RADIUS = 45 // world units
+const LOCAL_LIGHT_HYSTERESIS = 6
+const localLightZones = (() => {
+    park.group.updateMatrixWorld(true)
+    const inner = park.group.children[0]
+    const zones = new Map()
+    park.group.traverse((o) => {
+        if (!(o.isSpotLight || o.isRectAreaLight || o.isPointLight) || !o.visible) return
+        let top = o
+        while (top.parent && top.parent !== inner && top.parent !== park.group) top = top.parent
+        if (!zones.has(top)) zones.set(top, { lights: [], center: new THREE.Vector3(), on: true })
+        const z = zones.get(top)
+        z.lights.push(o)
+        z.center.add(o.getWorldPosition(new THREE.Vector3()))
+    })
+    for (const z of zones.values()) z.center.divideScalar(z.lights.length)
+    return [...zones.values()]
+})()
+function updateLocalLights() {
+    for (const z of localLightZones) {
+        const d = camera.position.distanceTo(z.center)
+        const on = z.on ? d < LOCAL_LIGHT_RADIUS + LOCAL_LIGHT_HYSTERESIS : d < LOCAL_LIGHT_RADIUS
+        if (on !== z.on) {
+            z.on = on
+            for (const l of z.lights) l.visible = on
+        }
+    }
+}
+
 const lowSunColor = new THREE.Color(0xff7a3d)
 const highSunColor = new THREE.Color(0xfff2e0)
 const lowSkyColor = new THREE.Color(0xf29f6d)
@@ -260,8 +302,8 @@ function scheduleWarmupRender(delay = 80) {
             await renderer.compileAsync(scene, camera).catch(() => {})
         }
         if (!renderingPaused) return
-        composer.render()
-        composer.render()
+        renderFrame()
+        renderFrame()
     }, delay)
 }
 
@@ -662,7 +704,7 @@ function setViewMode(mode, { fromWelcome = false, initial = false } = {}) {
         camera.fov = 70
         camera.updateProjectionMatrix()
         walk.enable()
-        if (fromWelcome) composer.render()
+        if (fromWelcome) renderFrame()
     } else {
         walk.disable()
         camera.fov = 44
@@ -770,7 +812,7 @@ const sunDir = new THREE.Vector3()
 const sunProj = new THREE.Vector3()
 let lastElapsed = 0
 
-// Adaptive pixel ratio based on rolling average FPS (<45 step down 0.25, >58 step up 0.25, range 1..2)
+// Adaptive pixel ratio based on rolling average FPS (<45 step down 0.25, >58 step up 0.25, range MIN_DPR..2)
 let fpsFrames = 0
 let fpsAccum = 0
 const FPS_WINDOW_SEC = 1.0
@@ -800,7 +842,145 @@ function updateAdaptiveQuality(dt) {
     }
 }
 
+// perf probe for profiling in the browser console: window.__perf.info(), window.__perf.fps
+const perf = { fps: 0, frameMs: 0, frames: 0, t0: performance.now() }
+window.__perf = {
+    renderer,
+    scene,
+    camera,
+    composer,
+    get fps() {
+        return perf.fps
+    },
+    get frameMs() {
+        return perf.frameMs
+    },
+    get dpr() {
+        return currentDpr
+    },
+    info() {
+        const r = renderer.info.render
+        const m = renderer.info.memory
+        return { calls: r.calls, triangles: r.triangles, geometries: m.geometries, textures: m.textures, programs: renderer.info.programs.length }
+    },
+    // GPU-synchronous benchmark from fixed viewpoints; works even when the tab is in the background
+    // (rAF is throttled there, so the live fps reading is not reliable). Usage: __perf.bench()
+    bench(frames = 8) {
+        const gl = renderer.getContext()
+        const saved = { pos: camera.position.clone(), quat: camera.quaternion.clone() }
+        const views = {
+            walkStart: [[-4, 2.6, 8.3], [-3.2, 2.6, -5]],
+            lakeWalk: [[-10, 2.6, -60], [0, 2.4, -90]],
+            treesLawn: [[30, 2.6, -30], [0, 2, -80]],
+            godOverview: [[40, 90, 60], [0, 0, -80]]
+        }
+        const out = {}
+        // gl.finish() returns early in Chrome/ANGLE; a 1-pixel readPixels really waits for the GPU
+        const px = new Uint8Array(4)
+        const waitGpu = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+        for (const [name, [pos, look]] of Object.entries(views)) {
+            camera.position.set(...pos)
+            camera.lookAt(...look)
+            camera.updateMatrixWorld()
+            updateLocalLights()
+            renderer.render(scene, camera) // warm-up: LOD levels and programs settle
+            waitGpu()
+            renderer.info.reset()
+            // fastest frame of the run: the GPU timing is noisy (other tabs, clocks), the minimum is stable
+            let cpu = 0
+            let ms = Infinity
+            for (let i = 0; i < frames; i++) {
+                const c0 = performance.now()
+                renderer.render(scene, camera)
+                cpu += performance.now() - c0
+                waitGpu()
+                ms = Math.min(ms, performance.now() - c0)
+            }
+            const r = renderer.info.render
+            out[name] = {
+                ms: +ms.toFixed(1),
+                cpuMs: +(cpu / frames).toFixed(1),
+                fps: Math.round(1000 / ms),
+                calls: Math.round(r.calls / frames),
+                triangles: Math.round(r.triangles / frames)
+            }
+        }
+        camera.position.copy(saved.pos)
+        camera.quaternion.copy(saved.quat)
+        updateLocalLights()
+        const { width, height } = getViewportSize()
+        out.viewport = `${width}x${height} @ dpr ${renderer.getPixelRatio()}`
+        console.table(out)
+        return out
+    }
+}
+renderer.info.autoReset = false
+
+// on-screen stats for checking performance in the browser: key P, or open the page with ?stats
+const statsBox = document.createElement('div')
+Object.assign(statsBox.style, {
+    position: 'absolute',
+    top: '14px',
+    left: '14px',
+    zIndex: '1001',
+    padding: '6px 10px',
+    borderRadius: '6px',
+    background: 'rgba(0,0,0,0.6)',
+    color: '#9f9',
+    font: '12px/1.45 monospace',
+    whiteSpace: 'pre',
+    pointerEvents: 'none',
+    display: 'none'
+})
+container.appendChild(statsBox)
+const statsView = { show: new URLSearchParams(window.location.search).has('stats') }
+function setStatsVisible(on) {
+    statsView.show = on
+    statsBox.style.display = on ? 'block' : 'none'
+}
+setStatsVisible(statsView.show)
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyP') setStatsVisible(!statsView.show)
+})
+function updateStatsBox() {
+    if (!statsView.show) return
+    const r = renderer.info.render
+    statsBox.textContent = [
+        `FPS ${perf.fps.toFixed(0)}  (${perf.frameMs.toFixed(1)} ms)`,
+        `draw calls ${r.calls}`,
+        `triangles ${(r.triangles / 1e6).toFixed(2)} M`,
+        `pixel ratio ${currentDpr.toFixed(2)}`,
+        document.hidden ? '(tab hidden: FPS throttled)' : ''
+    ]
+        .filter(Boolean)
+        .join('\n')
+}
+
+// one frame of the live view. With no screen effect active the composer is skipped (half-float MSAA
+// target + copy passes). The static shadow map is re-rendered only on demand; for that one frame every
+// chunk shows its shadow level so trees outside the current view distance still cast shadows.
+function renderFrame() {
+    updateLocalLights()
+    ChunkLOD.forceShadowLevel = renderer.shadowMap.needsUpdate && sunLight.castShadow
+    if (aoPass.enabled || bloomPass.enabled || godRaysPass.enabled || smaaPass.enabled) {
+        composer.render()
+    } else {
+        renderer.render(scene, camera)
+    }
+    ChunkLOD.forceShadowLevel = false
+}
+
 function renderLoop() {
+    perf.frames++
+    const now = performance.now()
+    if (now - perf.t0 >= 1000) {
+        perf.fps = (perf.frames * 1000) / (now - perf.t0)
+        perf.frameMs = (now - perf.t0) / perf.frames
+        perf.frames = 0
+        perf.t0 = now
+        updateStatsBox() // shows the previous frame's counters, refreshed once per second
+    }
+    renderer.info.reset() // counters cover exactly one frame (autoReset is off so they include the shadow pass)
     const elapsed = clock.getElapsedTime()
     const dt = Math.min(0.1, elapsed - lastElapsed)
     lastElapsed = elapsed
@@ -840,7 +1020,7 @@ function renderLoop() {
     park.update(elapsed)
     skyUniforms['time'].value = elapsed
 
-    composer.render()
+    renderFrame()
     requestAnimationFrame(renderLoop)
 }
 

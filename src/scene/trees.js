@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { configureTexture } from './textures'
+import { chunkInstances, lodLevels, LOD_DISTANCES } from './lod'
+
+// level start distances and cull distance in park units (see lod.js)
+const TREE_LOD = {
+    tree: { distances: LOD_DISTANCES.tree, cull: Infinity, cellSize: 24 },
+    bush: { distances: LOD_DISTANCES.bush, cull: Infinity, cellSize: 24 }
+}
 
 const PRESET_TO_GLB = {
     vfork: '/models/trees/tree_vfork.glb',
@@ -328,24 +335,8 @@ export function createRealisticParkTrees({ isBlocked, perimeterBounds } = {}) {
                 const finalRawHeight = Math.max(0.01, bbox.max.y - bbox.min.y)
                 const minY = bbox.min.y
 
-                const branchInst = new THREE.InstancedMesh(
-                    branchesMesh.geometry,
-                    branchesMesh.material,
-                    specs.length
-                )
-                branchInst.castShadow = true
-                branchInst.receiveShadow = false
-
-                const leafInst = new THREE.InstancedMesh(
-                    leavesMesh.geometry,
-                    leavesMesh.material,
-                    specs.length
-                )
-                leafInst.userData.noAO = true
-                leafInst.castShadow = true
-                leafInst.receiveShadow = false
-                leafInst.customDepthMaterial = leavesMesh.customDepthMaterial
-
+                const matrices = []
+                const tints = []
                 for (let i = 0; i < specs.length; i++) {
                     const spec = specs[i]
                     const scaleFactor = spec.targetHeight / finalRawHeight
@@ -353,20 +344,34 @@ export function createRealisticParkTrees({ isBlocked, perimeterBounds } = {}) {
                     dummy.rotation.set(0, spec.rotY, 0)
                     dummy.scale.setScalar(scaleFactor)
                     dummy.updateMatrix()
-
-                    branchInst.setMatrixAt(i, dummy.matrix)
-                    leafInst.setMatrixAt(i, dummy.matrix)
-                    tintColor.setHex(spec.tint ?? 0xdcf7b8)
-                    leafInst.setColorAt(i, tintColor)
+                    matrices.push(dummy.matrix.clone())
+                    tints.push(tintColor.setHex(spec.tint ?? 0xdcf7b8).clone())
                 }
 
-                branchInst.instanceMatrix.needsUpdate = true
-                leafInst.instanceMatrix.needsUpdate = true
-                if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true
-                branchInst.computeBoundingSphere()
-                leafInst.computeBoundingSphere()
-
-                group.add(branchInst, leafInst)
+                const isBush = presetKey.startsWith('Bush')
+                const profile = isBush ? TREE_LOD.bush : TREE_LOD.tree
+                const levelsOf = (geometry, isLeaf) => lodLevels(geometry, isLeaf, profile.distances)
+                group.add(
+                    chunkInstances({
+                        material: branchesMesh.material,
+                        levels: levelsOf(branchesMesh.geometry, false),
+                        matrices,
+                        cellSize: profile.cellSize,
+                        cullDistance: profile.cull,
+                        castShadow: true
+                    }),
+                    chunkInstances({
+                        material: leavesMesh.material,
+                        levels: levelsOf(leavesMesh.geometry, true),
+                        matrices,
+                        colors: tints,
+                        cellSize: profile.cellSize,
+                        cullDistance: profile.cull,
+                        castShadow: true,
+                        customDepthMaterial: leavesMesh.customDepthMaterial,
+                        userData: { noAO: true }
+                    })
+                )
             })
             .catch((err) => console.error(`Failed to load tree GLB (${url}):`, err))
 

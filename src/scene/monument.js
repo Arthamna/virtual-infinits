@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { mergeStaticMeshes } from './mergeStatic'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
 import { createConcreteTexture, createPavingPBRMaps, createPavingTexture } from './textures'
 
@@ -351,7 +352,7 @@ export const MONUMENTS = [
     {
         name: 'Fasor',
         url: '/models/monument/fasor.glb',
-        // Octagonal paving pad only (gym equipment, pillar, and old red pull-up area hidden)
+        // Octagonal paving pad with the five gym stations (pillar and old red pull-up area hidden)
         placement: { x: 29.8, z: -60.0, yaw: THREE.MathUtils.degToRad(198) },
         polygons: [
             // octagonal paving + concrete border
@@ -651,13 +652,18 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
                 }
             }
 
-            // Pre-pass for Fasor: keep ONLY the octagonal paving pad + its concrete border; hide all gym machines, pillar, and red pull-up area
+            // Pre-pass for Fasor: keep the octagonal paving pad + its concrete border and the gym machines on it
+            // (the Stasiun_A..E groups); hide the pillar and the red pull-up area with its bars
             let fasorInnerPaving = null
             if (name === 'Fasor') {
                 const flatSlabs = []
 
+                const isGymStation = (o) => {
+                    for (let p = o.parent; p; p = p.parent) if (p.name.startsWith('Stasiun_')) return true
+                    return false
+                }
                 gltf.scene.traverse((o) => {
-                    if (!o.isMesh) return
+                    if (!o.isMesh || isGymStation(o)) return
                     tmpBox.setFromObject(o)
                     tmpBox.getCenter(tmpCenter)
                     tmpBox.getSize(tmpSize)
@@ -755,6 +761,8 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
             })
             for (const d of extraDecor) gltf.scene.add(d)
             group.add(gltf.scene)
+            // the Blender models arrive as many small meshes: one draw call per material instead
+            mergeStaticMeshes(group, { lodAbove: 8000 })
             group.dispatchEvent({ type: 'loaded' })
             onLoaded?.()
         })

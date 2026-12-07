@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { chunkInstances, lodLevels, LOD_DISTANCES, mergePartsByMaterial } from './lod'
 
 // Trees and bushes from the user's models in /3d (served at /models/3d by webpack).
 // Everything is drawn with one InstancedMesh per model part.
@@ -150,16 +151,32 @@ export function buildTemplate(scene, nodeNames) {
     return { parts, height: box.max.y - groundY, radius }
 }
 
-function addInstanced(group, template, placements) {
+// level start distances (park units) and the distance past which a cell is hidden, per kind of prop
+const LOD_PROFILES = {
+    tree: { distances: LOD_DISTANCES.tree, cull: Infinity, cellSize: 24 },
+    // the hand-placed willow and tree_gn are landmarks seen from far away: their thin hanging strands
+    // break apart at the lowest level, so they stop at the mid level
+    feature: { distances: [...LOD_DISTANCES.tree.slice(0, 3), Infinity], cull: Infinity, cellSize: 24 },
+    bush: { distances: LOD_DISTANCES.bush, cull: Infinity, cellSize: 24 },
+    trailGrass: { distances: LOD_DISTANCES.small, cull: Infinity, cellSize: 24 }
+}
+
+function addInstanced(group, template, placements, profile = LOD_PROFILES.tree) {
     if (!placements.length) return
-    const tmp = new THREE.Matrix4()
-    for (const { geometry, material, matrix } of template.parts) {
-        const inst = new THREE.InstancedMesh(geometry, material, placements.length)
-        placements.forEach((m, i) => inst.setMatrixAt(i, tmp.multiplyMatrices(m, matrix)))
-        inst.castShadow = true
-        inst.receiveShadow = true
-        inst.userData.noAO = material.alphaTest > 0
-        group.add(inst)
+    for (const { geometry, material, matrix } of mergePartsByMaterial(template.parts)) {
+        const isLeaf = material.alphaTest > 0
+        group.add(
+            chunkInstances({
+                material,
+                levels: lodLevels(geometry, isLeaf, profile.distances),
+                matrices: placements.map((m) => new THREE.Matrix4().multiplyMatrices(m, matrix)),
+                cellSize: profile.cellSize,
+                cullDistance: profile.cull,
+                castShadow: true,
+                receiveShadow: true,
+                userData: { noAO: isLeaf }
+            })
+        )
     }
 }
 
@@ -242,10 +259,10 @@ export function createVegetation({ isBlocked, lampPositions, pathEdges, perimete
             const scenes = Object.fromEntries(files.map((f, i) => [f, gltfs[i].scene]))
 
             const trailGrass = buildTemplate(scenes[TRAIL_GRASS.file], null)
-            addInstanced(group, trailGrass, trailGrassPlacements(pathEdges, trailGrass.radius, TRAIL_GRASS))
+            addInstanced(group, trailGrass, trailGrassPlacements(pathEdges, trailGrass.radius, TRAIL_GRASS), LOD_PROFILES.trailGrass)
 
             for (const { file, node, x, z } of FEATURE_TREES) {
-                addInstanced(group, buildTemplate(scenes[file], node), [new THREE.Matrix4().makeTranslation(x, -0.05, z)])
+                addInstanced(group, buildTemplate(scenes[file], node), [new THREE.Matrix4().makeTranslation(x, -0.05, z)], LOD_PROFILES.feature)
             }
 
             for (const [list, chosen] of [[SMALL_TREES, spots.trees], [BUSHES, spots.bushes]]) {
@@ -265,7 +282,8 @@ export function createVegetation({ isBlocked, lampPositions, pathEdges, perimete
                         )
                     )
                 }
-                templates.forEach((t, i) => addInstanced(group, t, byTemplate[i]))
+                const profile = list === BUSHES ? LOD_PROFILES.bush : LOD_PROFILES.tree
+                templates.forEach((t, i) => addInstanced(group, t, byTemplate[i], profile))
             }
             group.dispatchEvent({ type: 'loaded' })
         })

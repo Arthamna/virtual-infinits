@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeStaticMeshes } from './mergeStatic'
 
 /**
  * A few white swans paddling slowly around the lake. Each swan is built from simple primitives (ellipsoid body,
@@ -115,6 +116,7 @@ export function createSwans({ waterY = -0.72, swans = DEFAULT_SWANS } = {}) {
         const bird = template.clone()
         bird.scale.setScalar(cfg.scale)
         group.add(bird)
+        mergeStaticMeshes(bird) // each swan moves as one piece
         return { bird, cfg, seed: i * 1.37 }
     })
 

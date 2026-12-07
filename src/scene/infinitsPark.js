@@ -22,6 +22,7 @@ import { createPullUpStation } from './pullUpStation'
 import { createStoneSeating } from './stoneSeating'
 import { createLakeDeck } from './lakeDeck'
 import { createSwans } from './swans'
+import { mergeStaticMeshes } from './mergeStatic'
 
 export function createInfinitsParkScene() {
     const group = new THREE.Group()
@@ -68,14 +69,14 @@ export function createInfinitsParkScene() {
 
     const grassTex = createGrassTexture()
     grassTex.repeat.set(0.32, 0.32)
-    const grassMat = new THREE.MeshPhysicalMaterial({
+    // standard instead of physical: the ground used no physical feature, and it covers most of the screen
+    const grassMat = new THREE.MeshStandardMaterial({
         map: grassTex,
         bumpMap: grassTex,
         bumpScale: 0.18,
         color: 0xc4d4bc,
         roughness: 1.0,
         metalness: 0.0,
-        specularIntensity: 0.0,
         envMapIntensity: 0.0
     })
     // Break up tile repetition with macro world-space soil, dry thatch, and damp moss patches
@@ -254,6 +255,21 @@ export function createInfinitsParkScene() {
     // a few swans paddling around the lake (same water height as lake.js)
     const swans = createSwans({ waterY: lake.lakeWater.position.y })
     innerParkGroup.add(swans.group)
+
+    // static props built from many small parts: one draw call per material (see mergeStatic.js)
+    for (const prop of [
+        plaza.group,
+        railingsGroup,
+        signage,
+        totem,
+        lampPosts.group,
+        amphitheater.group,
+        pullUpStation.group,
+        stoneSeating.group,
+        ...lakeDecks.map((d) => d.group)
+    ]) {
+        mergeStaticMeshes(prop)
+    }
 
     const grass = createParkGrass({
         grassMat,

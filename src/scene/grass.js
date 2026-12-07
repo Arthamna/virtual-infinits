@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { rechunk } from './lod'
 
 export function createParkGrass({
     grassMat,
@@ -104,6 +105,7 @@ export function createParkGrass({
     const tuftPositions = []
     const tuftNormals = []
     const tuftIndices = []
+    const liteIndices = [] // far LOD: each blade as one triangle from its base to its tip
     const bladesPerClump = 7
     const bladeSegs = 3
     for (let b = 0; b < bladesPerClump; b++) {
@@ -149,12 +151,17 @@ export function createParkGrass({
         }
         const topRow = vBase + (bladeSegs - 1) * 2
         tuftIndices.push(topRow, topRow + 1, topRow + 2)
+        liteIndices.push(vBase, vBase + 1, vBase + bladeSegs * 2)
     }
 
     const tuftGeo = new THREE.BufferGeometry()
     tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(tuftPositions, 3))
     tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tuftNormals, 3))
     tuftGeo.setIndex(tuftIndices)
+    const tuftLiteGeo = new THREE.BufferGeometry()
+    tuftLiteGeo.setAttribute('position', tuftGeo.attributes.position)
+    tuftLiteGeo.setAttribute('normal', tuftGeo.attributes.normal)
+    tuftLiteGeo.setIndex(liteIndices)
 
     const bladeMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -237,6 +244,14 @@ export function createParkGrass({
     if (grassBlades.instanceColor) grassBlades.instanceColor.needsUpdate = true
     grassBlades.computeBoundingSphere()
     group.add(grassBlades)
+    // full 7-blade tufts near the camera, one triangle per blade further out (the far lawn still reads green)
+    rechunk(grassBlades, {
+        cellSize: 40,
+        levels: [
+            { geometry: tuftGeo, distance: 0 },
+            { geometry: tuftLiteGeo, distance: 8 }
+        ]
+    })
 
     // 2. Tropical Fern / Pandan Rosettes (340 instances, 8-frond arching rosette, 1 draw call)
     const fernPositions = []
@@ -355,6 +370,7 @@ export function createParkGrass({
     if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true
     fernInst.computeBoundingSphere()
     group.add(fernInst)
+    rechunk(fernInst, { cellSize: 36 })
 
     // 3. Low Flowering Park Clumps (220 instances, 1 draw call)
     const flowerPositions = []
@@ -424,6 +440,7 @@ export function createParkGrass({
     if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true
     flowerInst.computeBoundingSphere()
     group.add(flowerInst)
+    rechunk(flowerInst, { cellSize: 36 })
 
     return { group, groundMesh: grass, grassWindUniforms, isBlocked: isBlockedGrassPos }
 }
