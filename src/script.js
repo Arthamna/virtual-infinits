@@ -435,7 +435,7 @@ const walk = createWalkControls({
     ...park.walk
 })
 const walkHint = document.createElement('div')
-walkHint.textContent = 'Klik layar untuk lihat sekitar · WASD jalan · Space lompat · Shift lari · V ganti mode · ESC lepas kursor'
+walkHint.textContent = 'Klik layar untuk lihat sekitar · WASD jalan/berenang · Space lompat/naik · C menyelam · Shift lari · V ganti mode · ESC lepas kursor'
 Object.assign(walkHint.style, {
     position: 'fixed',
     bottom: '16px',

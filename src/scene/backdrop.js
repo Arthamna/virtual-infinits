@@ -199,7 +199,16 @@ export function createBackdrop(perimeterBounds) {
     groundTex.repeat.set(0.25, 0.25)
     const ground = new THREE.Mesh(
         groundGeo,
-        new THREE.MeshStandardMaterial({ map: groundTex, color: 0xc8d6b8, roughness: 0.95 })
+        new THREE.MeshPhysicalMaterial({
+            map: groundTex,
+            bumpMap: groundTex,
+            bumpScale: 0.12,
+            color: 0xcab8a6,
+            roughness: 1.0,
+            metalness: 0.0,
+            specularIntensity: 0.0,
+            envMapIntensity: 0.0
+        })
     )
     ground.position.y = -0.05
     ground.receiveShadow = true

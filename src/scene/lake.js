@@ -92,8 +92,10 @@ export function createParkLake(grassTex) {
         side: THREE.DoubleSide
     })
 
-    group.add(buildBankRingStrip(bankOuterLip + 0.06, -0.038, -0.35, -0.62, bankGrassSlopeMat))
-    group.add(buildBankRingStrip(-0.35, -0.62, -3.20, -2.6, bankEarthWallMat))
+    const bankSlopeMesh = buildBankRingStrip(bankOuterLip + 0.06, -0.038, -0.35, -0.62, bankGrassSlopeMat)
+    const bankWallMesh = buildBankRingStrip(-0.35, -0.62, -3.20, -2.6, bankEarthWallMat)
+    group.add(bankSlopeMesh)
+    group.add(bankWallMesh)
 
     const lakeBedGeo = new THREE.ShapeGeometry(lakeShape)
     lakeBedGeo.rotateX(-Math.PI / 2)
@@ -391,6 +393,7 @@ export function createParkLake(grassTex) {
         group,
         lakeWater,
         simpleWater,
+        walkables: [bankSlopeMesh, bankWallMesh, lakeBedMesh],
         lakeCutoutPath,
         lakeParams: { lakeCenterX, lakeCenterZ, lakeHalfLenZ, lakeAmpX },
         update(elapsed = 0) {

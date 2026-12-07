@@ -163,12 +163,15 @@ function addInstanced(group, template, placements) {
     }
 }
 
-export function scatter({ isBlocked, lampPositions }) {
+export function scatter({ isBlocked, lampPositions, perimeterBounds }) {
     let seed = 4711
     const rand = () => {
         seed = (seed * 1664525 + 1013904223) >>> 0
         return seed / 4294967296
     }
+    const minZ = (perimeterBounds?.pInnerMinZ ?? -119.5) + 0.5
+    const maxZ = (perimeterBounds?.pInnerMaxZ ?? 4.5) + 4.5
+    const zSpan = Math.max(1, maxZ - minZ)
     const placed = FEATURE_TREES.map(({ x, z, clear }) => ({ x, z, r: clear }))
     const fits = (x, z, clearance, spacing) => {
         if (z > -8 && Math.abs(x) < 14) return false // keep the view onto the sign open
@@ -184,7 +187,7 @@ export function scatter({ isBlocked, lampPositions }) {
         const out = []
         for (let tries = 0; out.length < count && tries < count * 600; tries++) {
             const x = -40 + rand() * 83
-            const z = -119 + rand() * 128
+            const z = minZ + rand() * zSpan
             if (!fits(x, z, clearance, spacing)) continue
             placed.push({ x, z, r })
             out.push({ x, z, yaw: rand() * Math.PI * 2, scale: 0.85 + rand() * 0.3, variant: rand() })
@@ -226,11 +229,11 @@ export function trailGrassPlacements(edges, radius, { scale, spacing }) {
     return out
 }
 
-export function createVegetation({ isBlocked, lampPositions, pathEdges }) {
+export function createVegetation({ isBlocked, lampPositions, pathEdges, perimeterBounds }) {
     const group = new THREE.Group()
     const loader = new GLTFLoader()
     loader.register(specGlossPlugin)
-    const spots = scatter({ isBlocked, lampPositions })
+    const spots = scatter({ isBlocked, lampPositions, perimeterBounds })
     group.userData.spots = spots
 
     const files = [...new Set([TRAIL_GRASS.file, ...FEATURE_TREES.map((t) => t.file), ...SMALL_TREES.map((e) => e[0]), ...BUSHES.map((e) => e[0])])]

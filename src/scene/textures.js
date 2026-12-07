@@ -419,8 +419,8 @@ export function createGrassTexture() {
     canvas.height = size
     const ctx = canvas.getContext('2d')
 
-    // Rich earthy base under the turf instead of flat green
-    ctx.fillStyle = '#4e6b2c'
+    // Deep dark brown topsoil base (messy & rich)
+    ctx.fillStyle = '#362417'
     ctx.fillRect(0, 0, size, size)
 
     let seed = 42
@@ -440,14 +440,14 @@ export function createGrassTexture() {
         }
     }
 
-    // 1. Organic large-scale patches: damp earth, sandy soil, dry straw/thatch, and lush turf
+    // 1. Organic large-scale messy soil patches: deep humus, dark loam, muddy clay, and dry grit
     const patchPalette = [
-        { rgb: '104, 82, 54', alpha: 0.34 }, // brown loam soil
-        { rgb: '132, 108, 74', alpha: 0.26 }, // sandy dry earth
-        { rgb: '68, 54, 36', alpha: 0.28 },   // damp dark humus
-        { rgb: '142, 134, 68', alpha: 0.24 }, // sun-baked dry grass/thatch
-        { rgb: '74, 114, 38', alpha: 0.24 },  // mid park grass
-        { rgb: '48, 82, 26', alpha: 0.26 }    // shaded mossy green
+        { rgb: '68, 46, 29', alpha: 0.42 },  // dark brown loam
+        { rgb: '92, 65, 42', alpha: 0.30 },  // medium earthy dirt
+        { rgb: '38, 25, 16', alpha: 0.44 },  // damp dark humus
+        { rgb: '82, 50, 30', alpha: 0.32 },  // dark reddish clay
+        { rgb: '28, 18, 11', alpha: 0.38 },  // deep wet topsoil
+        { rgb: '104, 78, 52', alpha: 0.24 }  // gritty dry clods
     ]
     for (let i = 0; i < 320; i++) {
         const x = rand() * size
@@ -463,17 +463,39 @@ export function createGrassTexture() {
         })
     }
 
-    // 2. Micro dirt grit & soil grain
-    for (let i = 0; i < 14000; i++) {
+    // 2. Heavy, messy micro dirt grit, soil crumbs & clods
+    for (let i = 0; i < 28000; i++) {
         const x = rand() * size
         const y = rand() * size
-        const w = 1 + rand() * 2.2
-        ctx.fillStyle = rand() > 0.45 ? 'rgba(62, 48, 32, 0.32)' : 'rgba(148, 126, 92, 0.26)'
+        const w = 1.0 + rand() * 2.8
+        const pick = rand()
+        ctx.fillStyle =
+            pick < 0.52
+                ? 'rgba(24, 15, 9, 0.52)'
+                : pick < 0.85
+                    ? 'rgba(112, 82, 52, 0.40)'
+                    : 'rgba(142, 110, 74, 0.32)'
         ctx.fillRect(x, y, w, w)
     }
 
+    // 2b. Irregular soil clods & messy dark clumps
+    for (let i = 0; i < 620; i++) {
+        const x = rand() * size
+        const y = rand() * size
+        const rx = 3 + rand() * 9
+        const ry = rx * (0.45 + rand() * 0.55)
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(rand() * Math.PI)
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(30, 19, 12, 0.38)' : 'rgba(84, 58, 36, 0.32)'
+        ctx.beginPath()
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+    }
+
     // 3. Small scattered pebbles & tiny stones with subtle shadow
-    const pebbleColors = ['#8a867c', '#6e6a61', '#a0988a', '#5a5850', '#968a76']
+    const pebbleColors = ['#5c5044', '#463c32', '#736454', '#383028', '#665645']
     for (let i = 0; i < 480; i++) {
         const x = rand() * size
         const y = rand() * size
@@ -495,8 +517,8 @@ export function createGrassTexture() {
     }
 
     // 4. Dry fallen leaf flecks & tiny twigs
-    const leafColors = ['rgba(146, 108, 52, 0.55)', 'rgba(116, 82, 42, 0.55)', 'rgba(168, 138, 66, 0.48)']
-    for (let i = 0; i < 650; i++) {
+    const leafColors = ['rgba(104, 72, 34, 0.62)', 'rgba(78, 52, 26, 0.62)', 'rgba(128, 94, 46, 0.52)']
+    for (let i = 0; i < 950; i++) {
         const x = rand() * size
         const y = rand() * size
         const rx = 2.2 + rand() * 4.0
@@ -511,14 +533,14 @@ export function createGrassTexture() {
         ctx.restore()
     }
 
-    // 5. Layered grass & dry straw strokes for crisp close-up detail in First-Person View
-    ctx.lineWidth = 1.1
+    // 5. Coarse messy soil fibers, roots, and rough dirt grain strokes
+    ctx.lineWidth = 1.25
     const strokeCols = [
-        'rgba(114, 150, 56, 0.46)',
-        'rgba(86, 126, 42, 0.46)',
-        'rgba(52, 82, 26, 0.45)',
-        'rgba(156, 144, 74, 0.38)',
-        'rgba(124, 102, 60, 0.32)'
+        'rgba(46, 31, 19, 0.55)',
+        'rgba(86, 60, 36, 0.48)',
+        'rgba(28, 18, 11, 0.55)',
+        'rgba(118, 86, 54, 0.38)',
+        'rgba(96, 66, 38, 0.42)'
     ]
     for (let i = 0; i < 38000; i++) {
         const x = rand() * size

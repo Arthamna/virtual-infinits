@@ -68,15 +68,15 @@ export function createInfinitsParkScene() {
 
     const grassTex = createGrassTexture()
     grassTex.repeat.set(0.32, 0.32)
-    const grassMat = new THREE.MeshStandardMaterial({
+    const grassMat = new THREE.MeshPhysicalMaterial({
         map: grassTex,
         bumpMap: grassTex,
-        bumpScale: 0.085,
-        roughnessMap: grassTex,
-        color: 0xe6ebd8,
-        roughness: 0.94,
+        bumpScale: 0.18,
+        color: 0xd4c2b2,
+        roughness: 1.0,
         metalness: 0.0,
-        envMapIntensity: 0.38
+        specularIntensity: 0.0,
+        envMapIntensity: 0.0
     })
     // Break up tile repetition with macro world-space soil, dry thatch, and damp moss patches
     grassMat.onBeforeCompile = (shader) => {
@@ -117,17 +117,20 @@ export function createInfinitsParkScene() {
                 vec2 gPos = vGroundWorldPos.xz;
                 float nMacro = gNoise(gPos * 0.065) * 0.6 + gNoise(gPos * 0.19) * 0.4;
                 float nDetail = gNoise(gPos * 0.65);
+                float nFine = gNoise(gPos * 2.4);
+                float nMicro = gNoise(gPos * 6.5);
 
-                // Exposed brown earth / worn soil patches
-                float soilMask = smoothstep(0.60, 0.84, nMacro) * (0.65 + 0.35 * nDetail);
-                // Sun-dried golden thatch patches
-                float dryMask = smoothstep(0.50, 0.76, gNoise(gPos * 0.09 + vec2(14.3, -8.7)));
-                // Damp darker mossy/loam patches
-                float dampMask = smoothstep(0.24, 0.48, 1.0 - nMacro);
+                // Dark brown loam / clay soil patches
+                float soilMask = smoothstep(0.52, 0.84, nMacro) * (0.60 + 0.40 * nDetail);
+                // Gritty earth patches
+                float dryMask = smoothstep(0.50, 0.78, gNoise(gPos * 0.11 + vec2(14.3, -8.7)));
+                // Deep wet dark humus patches
+                float dampMask = smoothstep(0.22, 0.52, 1.0 - nMacro);
 
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.27, 0.17), soilMask * 0.68);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.42, 0.22), dryMask * 0.32);
-                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.84, 0.70), dampMask * 0.40);`
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.16, 0.10), soilMask * 0.68);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.24, 0.15), dryMask * 0.38);
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.085, 0.05), dampMask * 0.48);
+                diffuseColor.rgb *= (0.74 + 0.38 * nDetail) * (0.80 + 0.40 * nFine) * (0.86 + 0.28 * nMicro);`
             )
     }
 
@@ -174,7 +177,7 @@ export function createInfinitsParkScene() {
     const perimW = 3.5
     const pInnerMinX = -63.0
     const pInnerMaxX = 43.5
-    const pInnerMinZ = -119.5
+    const pInnerMinZ = -131.5
     const pInnerMaxZ = plaza.apronFrontZ + 4.5
     const innerCornerR = 8.0
     const perimeterBounds = {
@@ -236,10 +239,8 @@ export function createInfinitsParkScene() {
     const stoneSeating = createStoneSeating([{ x: 24.2, z: -5.4 }])
     innerParkGroup.add(stoneSeating.group)
 
-    // decks with the blue/yellow pipe arches: one on the left bank of the front lobe (across the water from the
-    // sign), one at the far tip of the back lobe (facing the sign down the length of the lake)
+    // deck with the blue/yellow pipe arches at the far tip of the back lobe (facing the sign down the length of the lake)
     const lakeDecks = [
-        createLakeDeck({ lakeParams: lake.lakeParams, concreteMat, theta: 0.865 * Math.PI, name: 'LakeDeck_Front' }),
         createLakeDeck({ lakeParams: lake.lakeParams, concreteMat, theta: 1.48 * Math.PI, name: 'LakeDeck_Back' })
     ]
     const lakeDeck = {
@@ -283,7 +284,8 @@ export function createInfinitsParkScene() {
             stoneSeating.isBlocked(x, z, 2.5) ||
             lakeDeck.isBlocked(x, z, 2.5),
         lampPositions: lamps.positions,
-        pathEdges: [paths.leftEdge, paths.rightEdge]
+        pathEdges: [paths.leftEdge, paths.rightEdge],
+        perimeterBounds
     })
     innerParkGroup.add(vegetation)
 
@@ -309,12 +311,14 @@ export function createInfinitsParkScene() {
                 plaza.group,
                 paths.walkwayMesh,
                 grass.groundMesh,
+                ...lake.walkables,
                 amphitheater.group,
                 pullUpStation.padMesh,
                 stoneSeating.pads,
                 ...lakeDeck.walkable,
                 ...(monument.playgroundGroup ? [monument.playgroundGroup] : [])
             ],
+            waterMesh: lake.lakeWater,
             obstacles: [
                 railingsGroup,
                 signage,
