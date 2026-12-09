@@ -137,7 +137,7 @@ const getViewportSize = () => ({
 })
 
 const scene = new THREE.Scene()
-scene.fog = new THREE.FogExp2(0xd99b76, 0.0022)
+scene.fog = new THREE.FogExp2(0x80acd6, 0.0022)
 
 // adaptive resolution may drop below 1 on weak integrated GPUs; it climbs back when FPS allows
 const MIN_DPR = 0.75
@@ -322,7 +322,7 @@ park.monument.addEventListener('loaded', () => {
 // Pre-render the base scene during the 1s pause (2.4s-3.4s) after welcome text finishes animating
 scheduleWarmupRender(2450)
 
-const timeOfDay = { hour: 17.45 } // always sunny midday
+const timeOfDay = { hour: parkUI.initialHour }
 applyTimeOfDay(timeOfDay.hour)
 updateEnvironment()
 

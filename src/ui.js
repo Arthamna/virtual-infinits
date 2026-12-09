@@ -56,6 +56,8 @@ export function createParkUI({
 
     let currentTheme = localStorage.getItem('park-theme') === 'light' ? 'light' : 'dark'
     app.dataset.theme = currentTheme
+    const defaultTimeForTheme = () =>
+        timePresets.find((preset) => preset.id === (currentTheme === 'light' ? 'morning' : 'dusk')) || timePresets[0]
 
     const themeBtn = document.createElement('button')
     themeBtn.type = 'button'
@@ -70,6 +72,7 @@ export function createParkUI({
         app.dataset.theme = currentTheme
         localStorage.setItem('park-theme', currentTheme)
         syncThemeBtn()
+        selectTime(defaultTimeForTheme())
     })
 
     modeSwitch.append(webBtn, walkBtn)
@@ -150,10 +153,7 @@ export function createParkUI({
         btn.type = 'button'
         btn.className = 'park-ctrl-btn'
         btn.textContent = t.label
-        btn.addEventListener('click', () => {
-            setActiveTime(t.id)
-            onSelectTime(t.hour)
-        })
+        btn.addEventListener('click', () => selectTime(t))
         timeRow.appendChild(btn)
         timeBtns.set(t.id, btn)
     }
@@ -244,6 +244,11 @@ export function createParkUI({
         }
     }
 
+    function selectTime(preset) {
+        setActiveTime(preset.id)
+        onSelectTime(preset.hour)
+    }
+
     function setMode(mode) {
         const isWeb = mode === 'web'
         webBtn.classList.toggle('active', isWeb)
@@ -254,10 +259,12 @@ export function createParkUI({
     }
 
     setActiveLocation(locations[0].id)
-    setActiveTime(timePresets[2]?.id || timePresets[0].id)
+    const initialTime = defaultTimeForTheme()
+    setActiveTime(initialTime.id)
 
     return {
         viewportFrame,
+        initialHour: initialTime.hour,
         setMode,
         setActiveLocation,
         setActiveTime
