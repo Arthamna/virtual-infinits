@@ -237,19 +237,21 @@ export function createParkAmphitheater({
     }
 
     // Exclusion check in park local (x, z) so grass blades, bushes, and trees never spawn inside the amphitheater
-    const isBlocked = (x, z) => {
+    const isBlocked = (x, z, margin = 0) => {
         const dx = x - centerX
         const dz = z - centerZ
-        const cosF = Math.cos(-facingAngle)
-        const sinF = Math.sin(-facingAngle)
+        // Inverse of group.rotation.y = facingAngle (world -> amphitheater local)
+        const cosF = Math.cos(facingAngle)
+        const sinF = Math.sin(facingAngle)
         const lx = dx * cosF - dz * sinF
         const lz = dx * sinF + dz * cosF
         const r = Math.hypot(lx, lz) / scale
-        if (r < forecourtR + 0.55) return true
-        if (r > 8.5) return false
+        const m = margin / scale
+        if (r < forecourtR + 0.55 + m) return true
+        if (r > 8.6 + m) return false
         const ang = Math.atan2(lz, lx)
         const diff = Math.abs(Math.atan2(Math.sin(ang - Math.PI), Math.cos(ang - Math.PI)))
-        return diff <= arcHalf + 0.14
+        return diff <= arcHalf + 0.16 + m * 0.12
     }
 
     return { group, isBlocked }

@@ -45,44 +45,136 @@ function lakeShoreFrame({ lakeCenterX, lakeCenterZ, lakeHalfLenZ, lakeAmpX }, th
     return { x, z, nx: dz / n, nz: -dx / n }
 }
 
-function createPlankGrainTexture() {
+let cachedWoodMaps = null
+function createWoodPlankMaps() {
+    if (cachedWoodMaps) return cachedWoodMaps
     const w = 512
-    const h = 64
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#b8877a'
-    ctx.fillRect(0, 0, w, h)
-    let seed = 4242
-    const rand = () => {
-        seed = (seed * 16807) % 2147483647
-        return seed / 2147483647
+    const h = 128
+
+    const colorCanvas = document.createElement('canvas')
+    colorCanvas.width = w
+    colorCanvas.height = h
+    const cCtx = colorCanvas.getContext('2d')
+
+    const bumpCanvas = document.createElement('canvas')
+    bumpCanvas.width = w
+    bumpCanvas.height = h
+    const bCtx = bumpCanvas.getContext('2d')
+
+    const roughCanvas = document.createElement('canvas')
+    roughCanvas.width = w
+    roughCanvas.height = h
+    const rCtx = roughCanvas.getContext('2d')
+
+    const cImg = cCtx.createImageData(w, h)
+    const bImg = bCtx.createImageData(w, h)
+    const rImg = rCtx.createImageData(w, h)
+    const cData = cImg.data
+    const bData = bImg.data
+    const rData = rImg.data
+
+    const hash2 = (x, y) => {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123
+        return n - Math.floor(n)
     }
-    // composite boards: fine brushed lines along the plank, a few faint streaks
-    for (let i = 0; i < 140; i++) {
-        const y = rand() * h
-        const a = 0.04 + rand() * 0.08
-        ctx.strokeStyle = rand() < 0.5 ? `rgba(90,55,48,${a})` : `rgba(235,200,190,${a})`
-        ctx.lineWidth = 0.6 + rand() * 1.2
-        ctx.beginPath()
-        ctx.moveTo(0, y)
-        ctx.lineTo(w, y + (rand() - 0.5) * 3)
-        ctx.stroke()
+    const vNoise = (x, y) => {
+        const ix = Math.floor(x)
+        const iy = Math.floor(y)
+        const fx = x - ix
+        const fy = y - iy
+        const ux = fx * fx * (3 - 2 * fx)
+        const uy = fy * fy * (3 - 2 * fy)
+        const a = hash2(ix, iy)
+        const b = hash2(ix + 1, iy)
+        const c = hash2(ix, iy + 1)
+        const d = hash2(ix + 1, iy + 1)
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
     }
-    for (let i = 0; i < 18; i++) {
-        const x = rand() * w
-        const g = ctx.createRadialGradient(x, h / 2, 0, x, h / 2, 40 + rand() * 60)
-        g.addColorStop(0, `rgba(70,45,40,${0.05 + rand() * 0.06})`)
-        g.addColorStop(1, 'rgba(0,0,0,0)')
-        ctx.fillStyle = g
-        ctx.fillRect(0, 0, w, h)
+
+    // Two subtle timber knots along the board
+    const knots = [
+        { x: 148, y: 42, rx: 28, ry: 9 },
+        { x: 382, y: 84, rx: 22, ry: 7 }
+    ]
+
+    for (let y = 0; y < h; y++) {
+        // Subtle chamfer/darkening near plank edges
+        const edgeDist = Math.min(y, h - 1 - y) / 10
+        const edgeShade = Math.min(1, 0.72 + 0.28 * edgeDist)
+
+        for (let x = 0; x < w; x++) {
+            // Elongated wood-grain flow along X
+            let warp =
+                vNoise(x * 0.015, y * 0.09) * 5.2 +
+                vNoise(x * 0.055, y * 0.22) * 1.8
+
+            // Swirl grain around knots
+            let knotDark = 0
+            for (const k of knots) {
+                const dx = (x - k.x) / k.rx
+                const dy = (y - k.y) / k.ry
+                const d2 = dx * dx + dy * dy
+                if (d2 < 3.5) {
+                    const influence = Math.exp(-d2 * 1.1)
+                    warp += influence * 4.5 * Math.sign(dy || 1)
+                    if (d2 < 1.0) knotDark = Math.max(knotDark, (1 - d2) * 0.45)
+                }
+            }
+
+            const ringCoord = y * 0.34 + warp
+            const ring = Math.sin(ringCoord) * 0.5 + 0.5
+            const sharpRing = Math.pow(ring, 1.8)
+            const fiber = vNoise(x * 0.12, y * 1.15)
+            const pore = hash2(x * 0.9, y * 1.7) < 0.07 ? -18 : 0
+            const weather = vNoise(x * 0.02 + 11.3, y * 0.04 + 5.7)
+
+            // Warm weathered teak / cedar brown-terracotta palette
+            const tone = (0.76 + 0.26 * sharpRing) * (0.88 + 0.22 * fiber) * (0.9 + 0.18 * weather) * (1 - knotDark) * edgeShade
+            const r = Math.max(0, Math.min(255, 168 * tone + pore))
+            const g = Math.max(0, Math.min(255, 114 * tone + pore * 0.8))
+            const b = Math.max(0, Math.min(255, 86 * tone + pore * 0.7))
+
+            // Matching height/bump (ridges on rings, recessed pores & edges)
+            const hVal = Math.max(
+                0,
+                Math.min(255, (115 + sharpRing * 68 + (fiber - 0.5) * 44 + pore * 1.6 - knotDark * 60) * edgeShade)
+            )
+            // Matching roughness (higher in pores/weathered spots, slightly smoother on dense grain)
+            const roughVal = Math.max(120, Math.min(245, 206 - sharpRing * 36 + (1 - weather) * 24 - pore * 0.9))
+
+            const idx = (y * w + x) * 4
+            cData[idx] = r
+            cData[idx + 1] = g
+            cData[idx + 2] = b
+            cData[idx + 3] = 255
+
+            bData[idx] = bData[idx + 1] = bData[idx + 2] = hVal
+            bData[idx + 3] = 255
+
+            rData[idx] = rData[idx + 1] = rData[idx + 2] = roughVal
+            rData[idx + 3] = 255
+        }
     }
-    const tex = new THREE.CanvasTexture(canvas)
-    tex.colorSpace = THREE.SRGBColorSpace
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-    tex.anisotropy = 8
-    return tex
+
+    cCtx.putImageData(cImg, 0, 0)
+    bCtx.putImageData(bImg, 0, 0)
+    rCtx.putImageData(rImg, 0, 0)
+
+    const wrap = (canvas, isColor) => {
+        const tex = new THREE.CanvasTexture(canvas)
+        tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+        tex.anisotropy = 8
+        tex.needsUpdate = true
+        return tex
+    }
+
+    cachedWoodMaps = {
+        map: wrap(colorCanvas, true),
+        bumpMap: wrap(bumpCanvas, false),
+        roughnessMap: wrap(roughCanvas, false)
+    }
+    return cachedWoodMaps
 }
 
 // inverted U in the deck's x/y plane: two vertical legs of different height, rounded shoulders, a sloped top bar
@@ -110,13 +202,15 @@ function createArchCurve(halfSpan, hNeg, hPos) {
  * @param {number} opts.theta where on the lake outline (lake.js parameter) the deck sits
  * @param {string} [opts.name]
  */
-export function createLakeDeck({ lakeParams, concreteMat, theta, name = 'LakeDeck' }) {
+export function createLakeDeck({ lakeParams, concreteMat, theta, inlandOffset = 0, name = 'LakeDeck' }) {
     const shore = lakeShoreFrame(lakeParams, theta)
+    const baseX = shore.x + shore.nx * inlandOffset
+    const baseZ = shore.z + shore.nz * inlandOffset
     const yaw = Math.atan2(shore.nx, shore.nz) // deck +z -> inland normal
 
     const group = new THREE.Group()
     group.name = name
-    group.position.set(shore.x, 0, shore.z)
+    group.position.set(baseX, 0, baseZ)
     group.rotation.y = yaw
 
     const walkable = new THREE.Group() // slab + decking
@@ -154,9 +248,17 @@ export function createLakeDeck({ lakeParams, concreteMat, theta, name = 'LakeDec
     under.position.set(0, boardsBottom + 0.006, midZ)
     walkable.add(under)
 
-    // composite planks running along the shore (across the deck), with a slight per-board tint
-    const grain = createPlankGrainTexture()
-    const plankMat = new THREE.MeshStandardMaterial({ map: grain, color: 0xffffff, roughness: 0.72, metalness: 0.0 })
+    // Realistic wooden planks running along the shore (across the deck), with bump/roughness & per-board tint
+    const wood = createWoodPlankMaps()
+    const plankMat = new THREE.MeshStandardMaterial({
+        map: wood.map,
+        bumpMap: wood.bumpMap,
+        bumpScale: 0.032,
+        roughnessMap: wood.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.82,
+        metalness: 0.02
+    })
     const pitch = DECK.plankW + DECK.plankGap
     const count = Math.floor(length / pitch)
     const plankGeo = new THREE.BoxGeometry(DECK.width, DECK.plankT, DECK.plankW)
@@ -175,7 +277,15 @@ export function createLakeDeck({ lakeParams, concreteMat, theta, name = 'LakeDec
     walkable.add(planks)
 
     // fascia boards along the two long edges
-    const fasciaMat = new THREE.MeshStandardMaterial({ map: grain, color: 0xcfa79c, roughness: 0.75 })
+    const fasciaMat = new THREE.MeshStandardMaterial({
+        map: wood.map,
+        bumpMap: wood.bumpMap,
+        bumpScale: 0.026,
+        roughnessMap: wood.roughnessMap,
+        color: 0xd9b8a8,
+        roughness: 0.84,
+        metalness: 0.02
+    })
     for (const x of [-1, 1]) {
         const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, length), fasciaMat)
         fascia.position.set(x * (DECK.width / 2 + 0.01), DECK.topY - 0.045, midZ)
@@ -203,12 +313,12 @@ export function createLakeDeck({ lakeParams, concreteMat, theta, name = 'LakeDec
     const c = Math.cos(yaw)
     const s = Math.sin(yaw)
     const isBlocked = (x, z, margin = 0.1) => {
-        const dx = x - shore.x
-        const dz = z - shore.z
+        const dx = x - baseX
+        const dz = z - baseZ
         const lx = dx * c - dz * s
         const lz = dx * s + dz * c
         return Math.abs(lx) < DECK.width / 2 + margin && lz > DECK.lakeEnd - margin && lz < DECK.landEnd + margin
     }
 
-    return { group, walkable, obstacles, isBlocked, position: new THREE.Vector3(shore.x, 0, shore.z), yaw }
+    return { group, walkable, obstacles, isBlocked, position: new THREE.Vector3(baseX, 0, baseZ), yaw }
 }

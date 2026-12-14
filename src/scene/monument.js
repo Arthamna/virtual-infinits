@@ -617,6 +617,11 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
             // Pre-pass for Monument_Kiriatas: rotate the rock planter 180° toward the narrow tip of the teardrop pad,
             // and mount the Sign_* meshes flush on the new front-facing wall under the main rock.
             if (name === 'Monument_Kiriatas') {
+                // Hide flagpole meshes on the Panasonic rock pad
+                gltf.scene.traverse((o) => {
+                    if (o.name.startsWith('Flagpole_')) o.visible = false
+                })
+
                 const monRoot = gltf.scene.getObjectByName('Monument_Root')
                 if (monRoot) {
                     const rockPlanterGroup = new THREE.Group()

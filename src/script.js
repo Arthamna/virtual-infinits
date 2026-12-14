@@ -43,12 +43,20 @@ const PARK_LOCATIONS = [
         target: [-5.5, -0.5, -52]
     },
     {
-        id: 'dock',
-        label: 'Dock',
-        title: 'Dock Danau Utara',
-        desc: 'Anjungan tepi danau di ujung utara dengan lengkungan pipa biru-kuning',
-        cam: [-11.5, 4.2, -93.5],
-        target: [-1.8, 0.4, -104.5]
+        id: 'dock-1',
+        label: 'Dock 1',
+        title: 'Dock 1 — Tepi Timur Danau',
+        desc: 'Anjungan kayu tepi danau di sisi timur dengan lengkungan pipa biru-kuning',
+        cam: [18.5, 4.8, -45.5],
+        target: [8.5, 1.2, -53.8]
+    },
+    {
+        id: 'dock-2',
+        label: 'Dock 2',
+        title: 'Dock 2 — Tepi Utara Danau',
+        desc: 'Anjungan kayu tepi danau di ujung utara menghadap bentangan danau',
+        cam: [-17.5, 4.4, -93.5],
+        target: [-9.2, 0.8, -104.5]
     },
     {
         id: 'amphitheater',
@@ -73,14 +81,6 @@ const PARK_LOCATIONS = [
         desc: 'Lima alat fitnes di atas pad paving oktagonal: chest press, shoulder press, sepeda statis, back stretch, dan elliptical walker',
         cam: [37.5, 6.0, -49.0],
         target: [29.8, 1.0, -60.0]
-    },
-    {
-        id: 'pullup',
-        label: 'Pull-Up',
-        title: 'Pull-Up Station',
-        desc: 'Area kebugaran outdoor di sisi timur danau',
-        cam: [20.5, 4.8, -44.5],
-        target: [10.2, 1.3, -53.8]
     },
     {
         id: 'seating',
@@ -111,8 +111,7 @@ const PARK_LOCATIONS = [
 const TIME_PRESETS = [
     { id: 'morning', label: 'Pagi', hour: 8.2 },
     { id: 'noon', label: 'Siang', hour: 12.2 },
-    { id: 'dusk', label: 'Senja', hour: 17.45 },
-    { id: 'night', label: 'Malam', hour: 20.0 }
+    { id: 'dusk', label: 'Senja', hour: 17.45 }
 ]
 
 const parkUI = createParkUI({
@@ -126,8 +125,7 @@ const parkUI = createParkUI({
         applyTimeOfDay(hour)
         updateEnvironment()
     },
-    onToggleSimplify: (on) => setSimplifyMode(on),
-    onTakePhoto: () => takePhoto()
+    onToggleSimplify: (on) => setSimplifyMode(on)
 })
 
 const container = parkUI.viewportFrame
@@ -228,9 +226,8 @@ const park = createInfinitsParkScene()
 park.group.scale.setScalar(PARK_SCALE)
 scene.add(park.group)
 
-// Local lights (sign uplights, monument area lights) only light a few metres, but three.js evaluates
-// every light for every pixel of every lit material. Each group is switched on only while the camera
-// is near it. Groups switch as a whole, so only a few shader variants exist.
+// Local lights (sign uplights, monument area lights): toggle intensity instead of .visible so Three.js
+// never recompiles every scene shader mid-flight when the camera crosses LOCAL_LIGHT_RADIUS.
 const LOCAL_LIGHT_RADIUS = 45 // world units
 const LOCAL_LIGHT_HYSTERESIS = 6
 const localLightZones = (() => {
@@ -243,7 +240,7 @@ const localLightZones = (() => {
         while (top.parent && top.parent !== inner && top.parent !== park.group) top = top.parent
         if (!zones.has(top)) zones.set(top, { lights: [], center: new THREE.Vector3(), on: true })
         const z = zones.get(top)
-        z.lights.push(o)
+        z.lights.push({ light: o, intensity: o.intensity })
         z.center.add(o.getWorldPosition(new THREE.Vector3()))
     })
     for (const z of zones.values()) z.center.divideScalar(z.lights.length)
@@ -255,7 +252,7 @@ function updateLocalLights() {
         const on = z.on ? d < LOCAL_LIGHT_RADIUS + LOCAL_LIGHT_HYSTERESIS : d < LOCAL_LIGHT_RADIUS
         if (on !== z.on) {
             z.on = on
-            for (const l of z.lights) l.visible = on
+            for (const entry of z.lights) entry.light.intensity = on ? entry.intensity : 0
         }
     }
 }
@@ -265,8 +262,18 @@ const highSunColor = new THREE.Color(0xfff2e0)
 const lowSkyColor = new THREE.Color(0xf29f6d)
 const highSkyColor = new THREE.Color(0xd2e2f2)
 
+const timeOfDay = { hour: parkUI.initialHour }
+const simplify = { on: false, normalHour: timeOfDay.hour }
+const dayFogColor = new THREE.Color(0xd99b76)
+
 // hour 6..18: sun arc, light colour/intensity, sky haze and wind all follow the time of day
 function applyTimeOfDay(hour) {
+    sky.visible = true
+    scene.background = null
+    scene.fog.color.copy(dayFogColor)
+    scene.environmentIntensity = 0.88
+    sunLight.castShadow = !simplify.on
+
     const angle = ((hour - 6) / 12) * Math.PI
     sunPosition.set(-60 * Math.cos(angle), 2 + 55 * Math.sin(angle), 4 + 10 * Math.sin(angle))
     const high = THREE.MathUtils.smoothstep(sunPosition.y / 57, 0.05, 0.7) // 0 = sun at horizon, 1 = midday
@@ -279,14 +286,17 @@ function applyTimeOfDay(hour) {
     sunLight.color.lerpColors(lowSunColor, highSunColor, high)
     sunLight.intensity = THREE.MathUtils.lerp(1.55, 2.85, high)
     skyFillLight.position.set(-sunPosition.x, sunPosition.y * 0.75, -sunPosition.z)
+    skyFillLight.intensity = 0.36
     hemiLight.color.lerpColors(lowSkyColor, highSkyColor, high)
     hemiLight.intensity = THREE.MathUtils.lerp(0.36, 0.72, high)
 
     // calm morning, gusty mid-afternoon, settling toward evening
+    const isDusk = hour >= 16.0
     renderer.shadowMap.needsUpdate = true
     park.setWind(0.5 + 1.3 * Math.exp(-(((hour - 14) / 3) ** 2)))
-    park.setLampGlow(0.15 + 2.6 * (1 - high) ** 2) // lamps barely visible at noon, glowing toward dusk
+    park.setLampGlow(0.15 + 2.6 * (1 - high) ** 2, isDusk) // lamps barely visible at noon, glowing RGB at dusk/evening
     park.setSun(sunPosition, sunLight.color)
+    park.setAtmosphere(hemiLight.color, highSkyColor, 0.55 + 0.45 * high)
 }
 
 const viewState = { mode: 'web' }
@@ -298,12 +308,28 @@ function scheduleWarmupRender(delay = 80) {
     warmupTimer = setTimeout(async () => {
         if (!renderingPaused) return
         renderer.shadowMap.needsUpdate = true
+
+        // Temporarily enable all ChunkLOD levels so every tree/bush/grass LOD uploads its GPU buffers before entering
+        const lods = []
+        scene.traverse((o) => {
+            if (o instanceof ChunkLOD) {
+                lods.push(o)
+                for (const lvl of o.levels) lvl.object.visible = true
+            }
+        })
+
         if (renderer.compileAsync) {
             await renderer.compileAsync(scene, camera).catch(() => {})
         }
-        if (!renderingPaused) return
-        renderFrame()
-        renderFrame()
+        if (renderingPaused) {
+            const savedGodRays = godRaysPass.enabled
+            godRaysPass.enabled = true
+            composer.render()
+            godRaysPass.enabled = savedGodRays
+            renderer.render(scene, camera)
+        }
+
+        for (const lod of lods) lod.update(camera)
     }, delay)
 }
 
@@ -322,7 +348,6 @@ park.monument.addEventListener('loaded', () => {
 // Pre-render the base scene during the 1s pause (2.4s-3.4s) after welcome text finishes animating
 scheduleWarmupRender(2450)
 
-const timeOfDay = { hour: parkUI.initialHour }
 applyTimeOfDay(timeOfDay.hour)
 updateEnvironment()
 
@@ -381,7 +406,6 @@ function takePhoto() {
 // simplify mode for slow GPUs: swaps the heavy caustics/fresnel water shader for a plain glossy surface,
 // turns off sun shadows, ambient occlusion, bloom and god-rays, and pins the time to noon.
 // Lights stay on. Unticking restores the normal time and effects.
-const simplify = { on: false, normalHour: timeOfDay.hour }
 function setSimplifyMode(on) {
     simplify.on = on
     timeOfDay.hour = on ? 12 : simplify.normalHour
@@ -390,8 +414,16 @@ function setSimplifyMode(on) {
     park.setSimpleWater(on)
     sunLight.castShadow = !on
     renderer.shadowMap.needsUpdate = true
-    aoPass.enabled = !on
-    bloomPass.enabled = !on
+    aoPass.enabled = false
+    bloomPass.enabled = false
+    godRaysPass.enabled = false
+
+    const targetDpr = on ? MIN_DPR : Math.min(window.devicePixelRatio, MAX_DPR)
+    if (currentDpr !== targetDpr) {
+        currentDpr = targetDpr
+        const { width, height } = getViewportSize()
+        applyViewportSize(width, height, currentDpr)
+    }
 }
 
 // MSAA target: the composer otherwise drops the canvas antialiasing
@@ -812,13 +844,20 @@ const sunDir = new THREE.Vector3()
 const sunProj = new THREE.Vector3()
 let lastElapsed = 0
 
-// Adaptive pixel ratio based on rolling average FPS (<45 step down 0.25, >58 step up 0.25, range MIN_DPR..2)
+// Adaptive pixel ratio with hysteresis & cooldown so DPR never ping-pongs every second
 let fpsFrames = 0
 let fpsAccum = 0
-const FPS_WINDOW_SEC = 1.0
+let stableHighWindows = 0
+let dprCooldownUntil = 0
+const FPS_WINDOW_SEC = 2.0
 const DPR_STEP = 0.25
 
 function updateAdaptiveQuality(dt) {
+    if (simplify.on || TWEEN.getAll().length > 0) {
+        fpsFrames = 0
+        fpsAccum = 0
+        return
+    }
     fpsFrames++
     fpsAccum += dt
     if (fpsAccum < FPS_WINDOW_SEC) return
@@ -827,12 +866,23 @@ function updateAdaptiveQuality(dt) {
     fpsFrames = 0
     fpsAccum = 0
 
+    const now = performance.now()
     const maxAllowed = Math.min(window.devicePixelRatio, MAX_DPR)
     let nextDpr = currentDpr
-    if (avgFps < 52 && currentDpr > MIN_DPR) {
+
+    if (avgFps < 46 && currentDpr > MIN_DPR) {
         nextDpr = Math.max(MIN_DPR, Math.round((currentDpr - DPR_STEP) * 4) / 4)
-    } else if (avgFps > 59 && currentDpr < maxAllowed) {
-        nextDpr = Math.min(maxAllowed, Math.round((currentDpr + DPR_STEP) * 4) / 4)
+        stableHighWindows = 0
+        dprCooldownUntil = now + 12000
+    } else if (avgFps >= 59.5 && currentDpr < maxAllowed && now >= dprCooldownUntil) {
+        stableHighWindows++
+        if (stableHighWindows >= 3) {
+            nextDpr = Math.min(maxAllowed, Math.round((currentDpr + DPR_STEP) * 4) / 4)
+            stableHighWindows = 0
+            dprCooldownUntil = now + 12000
+        }
+    } else {
+        stableHighWindows = 0
     }
 
     if (nextDpr !== currentDpr) {
@@ -999,8 +1049,8 @@ function renderLoop() {
     const targetExposure = baseExposure * THREE.MathUtils.lerp(1, 0.86, facingSun)
     renderer.toneMappingExposure += (targetExposure - renderer.toneMappingExposure) * (1 - Math.exp(-dt * 2.5))
 
-    // Update volumetric sun god-rays pass only when looking toward the sun (never in simplify mode)
-    if (sunDot > 0.08 && !simplify.on) {
+    // Update volumetric sun god-rays pass only when looking toward the sun (never in simplify mode or at night)
+    if (sunDot > 0.08 && !simplify.on && sky.visible) {
         sunProj.copy(camera.position).addScaledVector(sunDir, 2000).project(camera)
         godRaysPass.uniforms.uSunScreenPos.value.set(sunProj.x * 0.5 + 0.5, sunProj.y * 0.5 + 0.5)
         godRaysPass.uniforms.uIntensity.value = THREE.MathUtils.smoothstep(sunDot, 0.08, 0.72) * 0.62

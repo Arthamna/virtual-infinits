@@ -6,8 +6,7 @@ export function createParkUI({
     onSelectLocation,
     onChangeMode,
     onSelectTime,
-    onToggleSimplify,
-    onTakePhoto
+    onToggleSimplify
 }) {
     const app = document.createElement('div')
     app.className = 'park-app'
@@ -172,13 +171,7 @@ export function createParkUI({
         onToggleSimplify(simplifyOn)
     })
 
-    const photoBtn = document.createElement('button')
-    photoBtn.type = 'button'
-    photoBtn.className = 'park-ctrl-btn'
-    photoBtn.textContent = 'Foto 4K'
-    photoBtn.addEventListener('click', () => onTakePhoto())
-
-    actionRow.append(simplifyBtn, photoBtn)
+    actionRow.append(simplifyBtn)
     footerControls.append(timeLabel, timeRow, actionRow)
 
     const sidebarMain = document.createElement('div')
