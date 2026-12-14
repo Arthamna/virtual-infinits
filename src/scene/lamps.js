@@ -425,16 +425,20 @@ export function createPathLamps({ leftEdge, rightEdge, curbW, spacing = 10 }) {
             })
         }
 
-        // Warm PointLights on every 2nd lamp to illuminate the path without hurting FPS
-        for (let i = 0; i < spots.length; i += 2) {
+        // Warm PointLights on every 3rd lamp to illuminate the jogging path cleanly at night
+        for (let i = 0; i < spots.length; i += 3) {
             const { x, z } = spots[i]
-            const light = new THREE.PointLight(0xffc272, 0, 11, 2.0)
+            const light = new THREE.PointLight(0xffbe6b, 0, 18, 1.6)
             light.visible = false
-            light.position.set(x, 1.7, z)
+            light.position.set(x, 1.8, z)
             group.add(light)
             pathLights.push(light)
         }
     }
+
+    const warmCoreColor = new THREE.Color(0xffdfaa)
+    const warmCoreEmissive = new THREE.Color(0xffbe66)
+    const rgbColor = new THREE.Color()
 
     return {
         group,
@@ -444,6 +448,18 @@ export function createPathLamps({ leftEdge, rightEdge, curbW, spacing = 10 }) {
             for (let i = 0; i < pathLights.length; i++) {
                 pathLights[i].visible = false
                 pathLights[i].intensity = 0
+            }
+        },
+        update(elapsed, rgbActive = false) {
+            if (!innerGlowMat) return
+            if (rgbActive) {
+                const hue = (elapsed * 0.16) % 1.0
+                rgbColor.setHSL(hue, 0.95, 0.62)
+                innerGlowMat.color.copy(rgbColor)
+                innerGlowMat.emissive.setHSL(hue, 1.0, 0.52)
+            } else {
+                innerGlowMat.color.copy(warmCoreColor)
+                innerGlowMat.emissive.copy(warmCoreEmissive)
             }
         }
     }
@@ -484,6 +500,7 @@ export function createPlazaLampPosts(spots) {
         heads.push(head)
     }
 
+    const postLights = []
     for (const { x, y, z, yaw = 0 } of spots) {
         const post = new THREE.Group()
         post.position.set(x, y, z)
@@ -495,13 +512,32 @@ export function createPlazaLampPosts(spots) {
             o.castShadow = true
             o.receiveShadow = true
         })
+        const lampLight = new THREE.PointLight(0xfff0d4, 0, 28, 1.5)
+        lampLight.position.set(0, poleH - 0.25, 0)
+        lampLight.visible = false
+        post.add(lampLight)
+        postLights.push(lampLight)
         group.add(post)
     }
+
+    const warmHeadEmissive = new THREE.Color(0xfff2dc)
 
     return {
         group,
         setGlow(v) {
             headMat.emissiveIntensity = v
+            for (let i = 0; i < postLights.length; i++) {
+                postLights[i].visible = false
+                postLights[i].intensity = 0
+            }
+        },
+        update(elapsed, rgbActive = false) {
+            if (rgbActive) {
+                const hue = (elapsed * 0.16 + 0.15) % 1.0
+                headMat.emissive.setHSL(hue, 0.95, 0.55)
+            } else {
+                headMat.emissive.copy(warmHeadEmissive)
+            }
         }
     }
 }

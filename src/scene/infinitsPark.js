@@ -18,7 +18,6 @@ import { createVegetation } from './vegetation'
 import { createMonuments, isOnMonument } from './monument'
 import { createRealisticParkTrees } from './trees'
 import { createParkAmphitheater } from './amphitheater'
-import { createPullUpStation } from './pullUpStation'
 import { createStoneSeating } from './stoneSeating'
 import { createLakeDeck } from './lakeDeck'
 import { createSwans } from './swans'
@@ -228,21 +227,15 @@ export function createInfinitsParkScene() {
     })
     innerParkGroup.add(amphitheater.group)
 
-    const pullUpStation = createPullUpStation({
-        x: 10.2,
-        z: -53.8,
-        yaw: 0.06
-    })
-    innerParkGroup.add(pullUpStation.group)
-
     // concrete picnic tables and cube stools on a brick pad, on the lawn between the plaza and the lake
     // (right of the lake tip, just past the brick path that leaves the plaza)
     const stoneSeating = createStoneSeating([{ x: 24.2, z: -5.4 }])
     innerParkGroup.add(stoneSeating.group)
 
-    // deck with the blue/yellow pipe arches at the far tip of the back lobe (facing the sign down the length of the lake)
+    // Dock 1 (right bank, kept on the lawn at the old pull-up station spot without jutting past the lake) and Dock 2 (north tip)
     const lakeDecks = [
-        createLakeDeck({ lakeParams: lake.lakeParams, concreteMat, theta: 1.48 * Math.PI, name: 'LakeDeck_Back' })
+        createLakeDeck({ lakeParams: lake.lakeParams, concreteMat, theta: 0.012 * Math.PI, inlandOffset: 5.2, name: 'Dock_1' }),
+        createLakeDeck({ lakeParams: lake.lakeParams, concreteMat, theta: 1.48 * Math.PI, name: 'Dock_2' })
     ]
     const lakeDeck = {
         decks: lakeDecks,
@@ -264,7 +257,6 @@ export function createInfinitsParkScene() {
         totem,
         lampPosts.group,
         amphitheater.group,
-        pullUpStation.group,
         stoneSeating.group,
         ...lakeDecks.map((d) => d.group)
     ]) {
@@ -281,7 +273,6 @@ export function createInfinitsParkScene() {
         perimeterBounds,
         extraBlocked: (x, z) =>
             amphitheater.isBlocked(x, z) ||
-            pullUpStation.isBlocked(x, z) ||
             stoneSeating.isBlocked(x, z) ||
             lakeDeck.isBlocked(x, z) ||
             isOnMonument(x, z)
@@ -292,11 +283,22 @@ export function createInfinitsParkScene() {
     const monument = createMonuments()
     innerParkGroup.add(monument)
 
+    // Keep the front view of Monument_Kiriatas (Panasonic rock) and the InfinITS Park sign/plaza clear of trees,
+    // and prevent tree trunks from overlapping any bollard path lamp along the jogging track.
+    const isInFrontOfKiriatas = (x, z) => x > 22.0 && x < 41.0 && z > -106.0 && z < -92.0
+    const isInFrontOfSign = (x, z) => x > -22.0 && x < 22.0 && z > -14.0
+    const isNearLamp = (x, z, r = 2.6) => {
+        const r2 = r * r
+        return lamps.positions.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r2)
+    }
+
     const vegetation = createVegetation({
         isBlocked: (x, z) =>
             grass.isBlocked(x, z) ||
-            pullUpStation.isBlocked(x, z, 1.2) ||
+            amphitheater.isBlocked(x, z, 1.5) ||
             isOnMonument(x, z, 2.5) ||
+            isInFrontOfKiriatas(x, z) ||
+            isInFrontOfSign(x, z) ||
             stoneSeating.isBlocked(x, z, 2.5) ||
             lakeDeck.isBlocked(x, z, 2.5),
         lampPositions: lamps.positions,
@@ -308,14 +310,19 @@ export function createInfinitsParkScene() {
     const realisticTrees = createRealisticParkTrees({
         isBlocked: (x, z) =>
             grass.isBlocked(x, z) ||
-            pullUpStation.isBlocked(x, z, 1.5) ||
+            amphitheater.isBlocked(x, z, 2.0) ||
             isOnMonument(x, z, 2.5) ||
+            isInFrontOfKiriatas(x, z) ||
+            isInFrontOfSign(x, z) ||
+            isNearLamp(x, z, 2.6) ||
             stoneSeating.isBlocked(x, z, 2.5) ||
             lakeDeck.isBlocked(x, z, 2.5),
         perimeterBounds
     })
     innerParkGroup.add(realisticTrees.group)
 
+
+    let lampRgbActive = false
 
     return {
         group,
@@ -330,7 +337,6 @@ export function createInfinitsParkScene() {
                 grass.groundMesh,
                 ...lake.walkables,
                 amphitheater.group,
-                pullUpStation.padMesh,
                 stoneSeating.pads,
                 ...lakeDeck.walkable,
                 ...(monument.playgroundGroup ? [monument.playgroundGroup] : [])
@@ -354,6 +360,8 @@ export function createInfinitsParkScene() {
             lake.update(elapsed)
             swans.update(elapsed)
             realisticTrees.update(elapsed)
+            lamps.update(elapsed, lampRgbActive)
+            lampPosts.update(elapsed, lampRgbActive)
         },
         setWind(strength) {
             grass.grassWindUniforms.uWind.value = strength
@@ -363,9 +371,13 @@ export function createInfinitsParkScene() {
             lake.setSun(dir, color)
             realisticTrees.setSun(dir, color)
         },
-        setLampGlow(v) {
+        setLampGlow(v, rgbActive = false) {
+            lampRgbActive = rgbActive
             lamps.setGlow(v)
             lampPosts.setGlow(v)
+        },
+        setAtmosphere(horizonColor, zenithColor, daylight) {
+            lake.setAtmosphere(horizonColor, zenithColor, daylight)
         },
         setSimpleWater(on) {
             lake.lakeWater.visible = !on

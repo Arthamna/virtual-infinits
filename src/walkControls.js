@@ -227,7 +227,6 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
                 }
             }
 
-            // Minecraft-like sprint FOV boost
             const targetFov = sprinting && !swimming ? 76 : 70
             if (Math.abs(camera.fov - targetFov) > 0.05) {
                 camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 10))
