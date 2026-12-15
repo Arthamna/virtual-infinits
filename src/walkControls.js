@@ -7,7 +7,18 @@ const BODY_RADIUS = 0.38
 const GRAVITY = -16.5
 const JUMP_SPEED = 6.2
 
-export function createWalkControls({ camera, domElement, walkables, obstacles, waterMesh = null, start, startDir, eyeHeight = 2.4 }) {
+export function createWalkControls({
+    camera,
+    domElement,
+    walkables,
+    obstacles,
+    waterMesh = null,
+    grassSurfaces = [],
+    onStep = null,
+    start,
+    startDir,
+    eyeHeight = 2.4
+}) {
     const keys = new Set()
     const look = { yaw: 0, pitch: 0 }
     const feet = new THREE.Vector3()
@@ -19,6 +30,10 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
     let dragging = false
     let bobPhase = 0
     let swimPhase = 0
+    let stepIndex = 0 // a footstep sounds every half bob cycle (each foot)
+    let moving = false
+    let inWater = false
+    const grassSet = new Set(grassSurfaces)
 
     const downRay = new THREE.Raycaster()
     downRay.ray.direction.set(0, -1, 0)
@@ -33,6 +48,14 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
         downRay.ray.origin.set(x, fromY, z)
         const hit = downRay.intersectObjects(walkables, true)[0]
         return hit ? hit.point.y : null
+    }
+
+    // 'grass' when the ground under the feet is the lawn / grassy lake bank, otherwise 'paving'
+    // (paths, plaza, docks, playground and gym pads all count as hard ground)
+    const surfaceUnderFeet = () => {
+        downRay.ray.origin.set(feet.x, feet.y + 1.15, feet.z)
+        const hit = downRay.intersectObjects(walkables, true)[0]
+        return hit && grassSet.has(hit.object) ? 'grass' : 'paving'
     }
 
     const waterAt = (x, z) => {
@@ -119,6 +142,13 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
         get position() {
             return feet
         },
+        // true while swimming or wading, and whether the player is pressing a move key (for the swim sound)
+        get inWater() {
+            return enabled && inWater
+        },
+        get moving() {
+            return enabled && moving
+        },
         enable() {
             enabled = true
             const g = groundAt(feet.x, feet.z)
@@ -132,6 +162,7 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
         },
         disable() {
             enabled = false
+            moving = false
             keys.clear()
             dragging = false
             if (isLocked() && document.exitPointerLock) {
@@ -164,7 +195,7 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
             const speed = swimming ? (sprinting ? 5.6 : 3.5) : (sprinting ? 9.5 : 4.8)
 
             delta.copy(forward).multiplyScalar(move).addScaledVector(right, strafe)
-            const moving = delta.lengthSq() > 0
+            moving = delta.lengthSq() > 0
 
             if (moving) {
                 delta.normalize().multiplyScalar(speed * dt)
@@ -217,9 +248,12 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
                     velY += GRAVITY * dt
                     feet.y += velY * dt
                     if (feet.y <= floorY) {
+                        const fallSpeed = -velY
                         feet.y = floorY
                         velY = 0
                         grounded = true
+                        // landing from a jump or drop sounds like a step
+                        if (fallSpeed > 3 && onStep && !inWater) onStep(surfaceUnderFeet(), true)
                     }
                 } else {
                     feet.y = floorY
@@ -238,6 +272,16 @@ export function createWalkControls({ camera, domElement, walkables, obstacles, w
                 swimPhase += dt * (moving ? 5.5 : 2.6)
             } else if (moving && grounded) {
                 bobPhase += dt * (sprinting ? 13 : 8.5)
+            }
+
+            // shallow water (wading near the bank) sounds like swimming, not footsteps
+            const waterNow = waterAt(feet.x, feet.z)
+            inWater = swimming || (waterNow !== null && feet.y < waterNow - 0.05)
+
+            const nextStep = Math.floor(bobPhase / Math.PI)
+            if (nextStep !== stepIndex) {
+                stepIndex = nextStep
+                if (onStep && moving && grounded && !inWater) onStep(surfaceUnderFeet(), sprinting)
             }
             const bobY = swimming
                 ? Math.sin(swimPhase) * (moving ? 0.05 : 0.032)

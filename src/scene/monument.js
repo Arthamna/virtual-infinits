@@ -305,22 +305,22 @@ function createGrassTuftCluster(center, radiusX, radiusZ, bladeCount = 150, seed
 
 // Monuments modelled in Blender and exported as .glb with their procedural materials baked to textures.
 // Footprints are in model space (Blender X / -Y) and are used to keep grass, trees and walkers off them.
-//  - kananatas: rock planter on a diagonal-paving pad (kananatas.blend)
-//  - kiriatas:  rock planter + flagpole on a teardrop paving pad (batukiriatas.blend)
+//  - kananatas (monument2.glb): rock planter on a diagonal-paving pad (kananatas.blend)
+//  - kiriatas (monument1.glb): rock planter + flagpole on a teardrop paving pad (batukiriatas.blend)
 //  - fasor:     outdoor fitness area (octagonal paving + red pull-up floor + black pillar), right lawn
 //               beside the lake path's right waist (fasor.blend)
 
 export const MONUMENTS = [
     {
         name: 'Monument_Kananatas',
-        url: '/models/monument/kananatas.glb',
+        url: '/models/monument/monument2.glb',
         placement: { x: -33, z: -109.5, yaw: THREE.MathUtils.degToRad(44) },
         // paving pad + curb, with a little margin for grass & trees
         rect: { minX: -7.6, maxX: 6.5, minZ: -3.9, maxZ: 4.7 }
     },
     {
         name: 'Monument_Kiriatas',
-        url: '/models/monument/kiriatas.glb',
+        url: '/models/monument/monument1.glb',
         placement: { x: 31.5, z: -109, yaw: 0 },
         // convex outline of the curb
         polygons: [[
@@ -330,13 +330,13 @@ export const MONUMENTS = [
         ]]
     },
     {
-        // playground (jungle_gym.glb, 8.9 x 4.6 m) in the lake's left waist, between the bank and the lake path
+        // playground (playground.glb, 8.9 x 4.6 m) in the lake's left waist, between the bank and the lake path
         // (the path swings out around it, see leftWaistSwing in paths.js). Like the real park: a right-triangle
         // pad with a light concrete curb, right angle by the water, one leg along the shore, the long side
         // facing the path. Rear slides (model -z) point at the lake, the front faces the path.
         name: 'Playground',
-        url: '/models/monument/jungle_gym.glb',
-        placement: { x: -40.5, z: -63.0, yaw: 0 },
+        url: '/models/monument/playground.glb',
+        placement: { x: -27.5, z: -63.0, yaw: THREE.MathUtils.degToRad(-70) },
         scale: 1.22,
         pad: {
             // scaled ~1.22x to match the larger jungle gym
@@ -357,6 +357,16 @@ export const MONUMENTS = [
         polygons: [
             // octagonal paving + concrete border
             [[-10.4, -1.6], [-6.6, -4.7], [6.6, -4.7], [9.9, -2.1], [9.9, 2.8], [8.3, 5.3], [6.6, 6], [-7.1, 6], [-10.4, 3.1]]
+        ]
+    },
+    {
+        name: 'Fasor_North',
+        url: '/models/monument/fasor.glb',
+        // Copy of Fasor tucked beside Dock 2 on the north shore with a smaller octagonal paving pad
+        placement: { x: 2.6, z: -111.8, yaw: THREE.MathUtils.degToRad(189) },
+        pavingScale: { x: 0.80, z: 0.78 },
+        polygons: [
+            [[-8.3, -1.2], [-5.3, -3.7], [5.3, -3.7], [7.9, -1.6], [7.9, 2.2], [6.6, 4.1], [5.3, 4.7], [-5.7, 4.7], [-8.3, 2.4]]
         ]
     }
 ]
@@ -590,7 +600,7 @@ function createMonumentPhysicalLighting() {
     }
 }
 
-function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
+function loadMonument({ name, url, placement, scale = 1, pad, pavingScale = null }, onLoaded) {
     const group = new THREE.Group()
     group.name = name
     group.position.set(placement.x, 0, placement.z)
@@ -657,10 +667,10 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
                 }
             }
 
-            // Pre-pass for Fasor: keep the octagonal paving pad + its concrete border and the gym machines on it
+            // Pre-pass for Fasor & Fasor_North: keep the octagonal paving pad + its concrete border and the gym machines on it
             // (the Stasiun_A..E groups); hide the pillar and the red pull-up area with its bars
             let fasorInnerPaving = null
-            if (name === 'Fasor') {
+            if (name === 'Fasor' || name === 'Fasor_North') {
                 const flatSlabs = []
 
                 const isGymStation = (o) => {
@@ -690,6 +700,23 @@ function loadMonument({ name, url, placement, scale = 1, pad }, onLoaded) {
                     (flatSlabs.length >= 2
                         ? flatSlabs.slice().sort((a, b) => a.sx * a.sz - b.sx * b.sz)[0].mesh
                         : flatSlabs[0]?.mesh || null)
+
+                if (pavingScale && flatSlabs.length > 0) {
+                    for (const s of flatSlabs) {
+                        s.mesh.scale.x *= pavingScale.x
+                        s.mesh.scale.z *= pavingScale.z
+                    }
+                    // Tuck gym stations inward using their actual bounding-box center (in case positions are baked at origin)
+                    gltf.scene.traverse((o) => {
+                        if (o.name.startsWith('Stasiun_')) {
+                            tmpBox.setFromObject(o)
+                            tmpBox.getCenter(tmpCenter)
+                            o.position.x += tmpCenter.x * (pavingScale.x - 1)
+                            o.position.z += tmpCenter.z * (pavingScale.z - 1)
+                        }
+                    })
+                    gltf.scene.updateMatrixWorld(true)
+                }
             }
 
             gltf.scene.traverse((o) => {

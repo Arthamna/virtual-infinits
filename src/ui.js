@@ -6,7 +6,10 @@ export function createParkUI({
     onSelectLocation,
     onChangeMode,
     onSelectTime,
-    onToggleSimplify
+    onToggleSimplify,
+    initialVolume = { ambience: 0.6, sfx: 0.7 },
+    onChangeAmbienceVolume = () => {},
+    onChangeSfxVolume = () => {}
 }) {
     const app = document.createElement('div')
     app.className = 'park-app'
@@ -172,7 +175,48 @@ export function createParkUI({
     })
 
     actionRow.append(simplifyBtn)
-    footerControls.append(timeLabel, timeRow, actionRow)
+
+    // Sound: separate volume for ambience and walking SFX (saved in localStorage by audio.js)
+    const soundLabel = document.createElement('div')
+    soundLabel.className = 'park-section-label'
+    soundLabel.textContent = 'Suara'
+
+    const createVolumeRow = (label, value, onInput) => {
+        const row = document.createElement('label')
+        row.className = 'park-volume-row'
+        const name = document.createElement('span')
+        name.className = 'park-volume-name'
+        name.textContent = label
+        const slider = document.createElement('input')
+        slider.type = 'range'
+        slider.min = '0'
+        slider.max = '100'
+        slider.step = '1'
+        slider.value = String(Math.round(value * 100))
+        slider.className = 'park-volume-slider'
+        const pct = document.createElement('span')
+        pct.className = 'park-volume-value'
+        const sync = () => {
+            pct.textContent = `${slider.value}%`
+            slider.style.setProperty('--fill', `${slider.value}%`)
+        }
+        sync()
+        slider.addEventListener('input', () => {
+            sync()
+            onInput(Number(slider.value) / 100)
+        })
+        row.append(name, slider, pct)
+        return row
+    }
+
+    const volumeRows = document.createElement('div')
+    volumeRows.className = 'park-volume-rows'
+    volumeRows.append(
+        createVolumeRow('Ambience', initialVolume.ambience, onChangeAmbienceVolume),
+        createVolumeRow('Langkah', initialVolume.sfx, onChangeSfxVolume)
+    )
+
+    footerControls.append(timeLabel, timeRow, actionRow, soundLabel, volumeRows)
 
     const sidebarMain = document.createElement('div')
     sidebarMain.className = 'park-section'
@@ -200,11 +244,19 @@ export function createParkUI({
         .join(' ')
 
     const welcome = document.createElement('div')
-    welcome.className = 'park-welcome'
+    welcome.className = 'park-welcome is-loading'
     welcome.innerHTML = `
         <div class="park-welcome-card">
             ${createInfinitsWordmarkSVG()}
             <p class="park-welcome-sub">${subHTML}</p>
+            <div class="park-loader" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="park-loader-head">
+                    <span class="park-spinner" aria-hidden="true"></span>
+                    <span class="park-loader-status">Memuat model & suara…</span>
+                    <span class="park-loader-pct">0%</span>
+                </div>
+                <div class="park-loader-bar"><div class="park-loader-fill"></div></div>
+            </div>
             <div class="park-welcome-actions">
                 <button type="button" class="park-welcome-btn primary" data-enter="web">Mulai Tur Web</button>
                 <button type="button" class="park-welcome-btn" data-enter="walk">Mode Jalan-Jalan</button>
@@ -212,7 +264,36 @@ export function createParkUI({
         </div>
     `
 
+    const welcomeShownAt = performance.now()
+    const loader = welcome.querySelector('.park-loader')
+    const loaderFill = welcome.querySelector('.park-loader-fill')
+    const loaderPct = welcome.querySelector('.park-loader-pct')
+    const loaderStatus = welcome.querySelector('.park-loader-status')
+    const welcomeActions = welcome.querySelector('.park-welcome-actions')
+    let shownProgress = 0
+
+    // progress 0..1; never moves backwards (more files can be queued while others finish)
+    function setLoadProgress(p, status) {
+        shownProgress = Math.max(shownProgress, Math.min(1, p))
+        const pct = Math.round(shownProgress * 100)
+        loaderFill.style.width = `${pct}%`
+        loaderPct.textContent = `${pct}%`
+        loader.setAttribute('aria-valuenow', String(pct))
+        if (status) loaderStatus.textContent = status
+    }
+
+    function setReady() {
+        if (!welcome.classList.contains('is-loading')) return
+        setLoadProgress(1, 'Siap')
+        // the buttons are hidden while loading, so their fade-in animation restarts now: keep the original
+        // timing (after the 3.4 s title animation) and only show them sooner if loading took longer than that
+        const wait = Math.max(0.35, 3.4 - (performance.now() - welcomeShownAt) / 1000)
+        welcomeActions.style.animationDelay = `${wait.toFixed(2)}s`
+        welcome.classList.remove('is-loading')
+    }
+
     const dismissWelcome = (mode) => {
+        if (welcome.classList.contains('is-loading')) return
         welcome.classList.add('hidden')
         onChangeMode(mode, { fromWelcome: true })
     }
@@ -258,6 +339,8 @@ export function createParkUI({
     return {
         viewportFrame,
         initialHour: initialTime.hour,
+        setLoadProgress,
+        setReady,
         setMode,
         setActiveLocation,
         setActiveTime

@@ -229,7 +229,7 @@ export function createInfinitsParkScene() {
 
     // concrete picnic tables and cube stools on a brick pad, on the lawn between the plaza and the lake
     // (right of the lake tip, just past the brick path that leaves the plaza)
-    const stoneSeating = createStoneSeating([{ x: 24.2, z: -5.4 }])
+    const stoneSeating = createStoneSeating([{ x: 26.2, z: -7.2 }])
     innerParkGroup.add(stoneSeating.group)
 
     // Dock 1 (right bank, kept on the lawn at the old pull-up station spot without jutting past the lake) and Dock 2 (north tip)
@@ -283,10 +283,11 @@ export function createInfinitsParkScene() {
     const monument = createMonuments()
     innerParkGroup.add(monument)
 
-    // Keep the front view of Monument_Kiriatas (Panasonic rock) and the InfinITS Park sign/plaza clear of trees,
+    // Keep the front view of Monument_Kiriatas (Panasonic rock), InfinITS Park sign/plaza, and Fasor (Alat Gym 1) clear of trees,
     // and prevent tree trunks from overlapping any bollard path lamp along the jogging track.
     const isInFrontOfKiriatas = (x, z) => x > 22.0 && x < 41.0 && z > -106.0 && z < -92.0
     const isInFrontOfSign = (x, z) => x > -22.0 && x < 22.0 && z > -14.0
+    const isInFrontOfFasor = (x, z) => x > 26.0 && x < 41.5 && z > -57.5 && z < -46.0
     const isNearLamp = (x, z, r = 2.6) => {
         const r2 = r * r
         return lamps.positions.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < r2)
@@ -299,6 +300,7 @@ export function createInfinitsParkScene() {
             isOnMonument(x, z, 2.5) ||
             isInFrontOfKiriatas(x, z) ||
             isInFrontOfSign(x, z) ||
+            isInFrontOfFasor(x, z) ||
             stoneSeating.isBlocked(x, z, 2.5) ||
             lakeDeck.isBlocked(x, z, 2.5),
         lampPositions: lamps.positions,
@@ -314,6 +316,7 @@ export function createInfinitsParkScene() {
             isOnMonument(x, z, 2.5) ||
             isInFrontOfKiriatas(x, z) ||
             isInFrontOfSign(x, z) ||
+            isInFrontOfFasor(x, z) ||
             isNearLamp(x, z, 2.6) ||
             stoneSeating.isBlocked(x, z, 2.5) ||
             lakeDeck.isBlocked(x, z, 2.5),
@@ -324,12 +327,30 @@ export function createInfinitsParkScene() {
 
     let lampRgbActive = false
 
+    // clickable objects in web mode, each linked to a location id in PARK_LOCATIONS (script.js)
+    const monumentByName = (n) => monument.children.find((c) => c.name === n)
+    const hotspots = [
+        { id: 'plaza', objects: [signage, totem] },
+        // the lake is clickable but does not glow (its water shader has no emissive to brighten)
+        { id: 'lake', objects: [lake.lakeWater, lake.simpleWater, swans.group], glow: false },
+        { id: 'dock-1', objects: [lakeDecks[0].group] },
+        { id: 'dock-2', objects: [lakeDecks[1].group] },
+        { id: 'amphitheater', objects: [amphitheater.group] },
+        { id: 'playground', objects: [monumentByName('Playground')] },
+        { id: 'gym', objects: [monumentByName('Fasor')] },
+        { id: 'gym-2', objects: [monumentByName('Fasor_North')] },
+        { id: 'seating', objects: [stoneSeating.group] },
+        { id: 'monument-left', objects: [monumentByName('Monument_Kananatas')] },
+        { id: 'monument-right', objects: [monumentByName('Monument_Kiriatas')] }
+    ].map((h) => ({ ...h, objects: h.objects.filter(Boolean) }))
+
     return {
         group,
         monument,
         vegetation,
         trees: realisticTrees.group,
         lakeDeck,
+        hotspots,
         walk: {
             walkables: [
                 plaza.group,
@@ -342,6 +363,8 @@ export function createInfinitsParkScene() {
                 ...(monument.playgroundGroup ? [monument.playgroundGroup] : [])
             ],
             waterMesh: lake.lakeWater,
+            // ground that sounds like grass under footsteps: the lawn and the grassy / earth lake bank
+            grassSurfaces: [grass.groundMesh, lake.walkables[0], lake.walkables[1]],
             obstacles: [
                 railingsGroup,
                 signage,

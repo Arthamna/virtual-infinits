@@ -16,6 +16,7 @@ import { createWalkControls } from './walkControls'
 import { setMaxTextureAnisotropy } from './scene/textures'
 import { createParkUI } from './ui'
 import { ChunkLOD } from './scene/lod'
+import { createParkAudio } from './audio'
 
 const PARK_LOCATIONS = [
     {
@@ -71,24 +72,32 @@ const PARK_LOCATIONS = [
         label: 'Playground',
         title: 'Area Bermain Anak',
         desc: 'Wahana jungle gym dan perosotan di sisi barat danau',
-        cam: [-27.5, 6.5, -52.0],
-        target: [-40.5, 1.5, -63.0]
+        cam: [-15.5, 4.8, -69.5],
+        target: [-27.6, 1.5, -61.9]
     },
     {
         id: 'gym',
-        label: 'Alat Gym',
-        title: 'Area Alat Gym Outdoor',
-        desc: 'Lima alat fitnes di atas pad paving oktagonal: chest press, shoulder press, sepeda statis, back stretch, dan elliptical walker',
+        label: 'Alat Gym 1',
+        title: 'Area Alat Gym Outdoor 1',
+        desc: 'Lima alat fitnes di atas pad paving oktagonal di sisi timur taman',
         cam: [37.5, 6.0, -49.0],
         target: [29.8, 1.0, -60.0]
+    },
+    {
+        id: 'gym-2',
+        label: 'Alat Gym 2',
+        title: 'Area Alat Gym Outdoor 2',
+        desc: 'Area alat fitnes kedua di sisi utara danau di sebelah Dock 2',
+        cam: [9.5, 6.0, -99.5],
+        target: [2.6, 1.0, -111.8]
     },
     {
         id: 'seating',
         label: 'Area Duduk',
         title: 'Meja & Bangku Batu',
         desc: 'Area duduk beton dengan meja piknik di antara plaza dan danau',
-        cam: [31.5, 4.2, 3.2],
-        target: [24.2, 0.6, -5.4]
+        cam: [33.5, 4.2, 1.4],
+        target: [26.2, 0.6, -7.2]
     },
     {
         id: 'monument-left',
@@ -114,6 +123,24 @@ const TIME_PRESETS = [
     { id: 'dusk', label: 'Senja', hour: 17.45 }
 ]
 
+// Loading progress: every GLTFLoader / AudioLoader in the project uses THREE.DefaultLoadingManager.
+// Downloads fill the bar to 90 %, compiling shaders + the first render fill the last 10 %.
+const loadState = { loaded: 0, total: 0, done: false, settleTimer: null }
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
+    loadState.loaded = loaded
+    loadState.total = total
+    parkUI.setLoadProgress(total ? (0.9 * loaded) / total : 0)
+}
+THREE.DefaultLoadingManager.onLoad = () => {
+    // a loaded .glb can queue its own textures right after, so wait briefly before calling it finished
+    clearTimeout(loadState.settleTimer)
+    loadState.settleTimer = setTimeout(() => {
+        if (loadState.loaded >= loadState.total) finishLoading()
+    }, 400)
+}
+
+const audio = createParkAudio()
+
 const parkUI = createParkUI({
     locations: PARK_LOCATIONS,
     timePresets: TIME_PRESETS,
@@ -125,7 +152,10 @@ const parkUI = createParkUI({
         applyTimeOfDay(hour)
         updateEnvironment()
     },
-    onToggleSimplify: (on) => setSimplifyMode(on)
+    onToggleSimplify: (on) => setSimplifyMode(on),
+    initialVolume: audio.volume,
+    onChangeAmbienceVolume: (v) => audio.setAmbienceVolume(v),
+    onChangeSfxVolume: (v) => audio.setSfxVolume(v)
 })
 
 const container = parkUI.viewportFrame
@@ -297,6 +327,7 @@ function applyTimeOfDay(hour) {
     park.setLampGlow(0.15 + 2.6 * (1 - high) ** 2, isDusk) // lamps barely visible at noon, glowing RGB at dusk/evening
     park.setSun(sunPosition, sunLight.color)
     park.setAtmosphere(hemiLight.color, highSkyColor, 0.55 + 0.45 * high)
+    audio.setTimeOfDay(hour)
 }
 
 const viewState = { mode: 'web' }
@@ -305,33 +336,51 @@ let warmupTimer = null
 function scheduleWarmupRender(delay = 80) {
     if (!renderingPaused) return
     clearTimeout(warmupTimer)
-    warmupTimer = setTimeout(async () => {
-        if (!renderingPaused) return
-        renderer.shadowMap.needsUpdate = true
-
-        // Temporarily enable all ChunkLOD levels so every tree/bush/grass LOD uploads its GPU buffers before entering
-        const lods = []
-        scene.traverse((o) => {
-            if (o instanceof ChunkLOD) {
-                lods.push(o)
-                for (const lvl of o.levels) lvl.object.visible = true
-            }
-        })
-
-        if (renderer.compileAsync) {
-            await renderer.compileAsync(scene, camera).catch(() => {})
-        }
-        if (renderingPaused) {
-            const savedGodRays = godRaysPass.enabled
-            godRaysPass.enabled = true
-            composer.render()
-            godRaysPass.enabled = savedGodRays
-            renderer.render(scene, camera)
-        }
-
-        for (const lod of lods) lod.update(camera)
-    }, delay)
+    warmupTimer = setTimeout(warmupRender, delay)
 }
+
+// compile every shader and upload every buffer while the welcome card is still up,
+// so entering the park does not freeze on the first frame
+async function warmupRender() {
+    if (!renderingPaused) return
+    renderer.shadowMap.needsUpdate = true
+
+    // Temporarily enable all ChunkLOD levels so every tree/bush/grass LOD uploads its GPU buffers before entering
+    const lods = []
+    scene.traverse((o) => {
+        if (o instanceof ChunkLOD) {
+            lods.push(o)
+            for (const lvl of o.levels) lvl.object.visible = true
+        }
+    })
+
+    if (renderer.compileAsync) {
+        await renderer.compileAsync(scene, camera).catch(() => {})
+    }
+    if (renderingPaused) {
+        const savedGodRays = godRaysPass.enabled
+        godRaysPass.enabled = true
+        composer.render()
+        godRaysPass.enabled = savedGodRays
+        renderer.render(scene, camera)
+    }
+
+    for (const lod of lods) lod.update(camera)
+}
+
+async function finishLoading() {
+    if (loadState.done) return
+    loadState.done = true
+    parkUI.setLoadProgress(0.9, 'Menyiapkan tampilan…')
+    // let the bar repaint before the heavy shader compile blocks the page
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await warmupRender().catch(() => {})
+    parkUI.setReady()
+}
+// safety net: never keep the visitor stuck on the loading card (slow network, a file that never answers)
+setTimeout(() => {
+    if (!loadState.done) finishLoading()
+}, 60000)
 
 park.vegetation.addEventListener('loaded', () => {
     renderer.shadowMap.needsUpdate = true
@@ -636,7 +685,8 @@ park.walk.start.multiplyScalar(PARK_SCALE)
 const walk = createWalkControls({
     camera,
     domElement: renderer.domElement,
-    ...park.walk
+    ...park.walk,
+    onStep: (surface, sprinting) => audio.playStep(surface, sprinting)
 })
 const walkHint = document.createElement('div')
 walkHint.textContent = 'Klik di dalam frame untuk lihat sekitar · WASD jalan/berenang · Space lompat/naik · C menyelam · Shift lari · V ganti mode · ESC lepas kursor'
@@ -721,6 +771,106 @@ function focusLocation(loc, duration = 1150) {
         .start()
 }
 
+// --- clickable places (web mode): click a dock, the amphitheater, a monument... to fly the camera there ---
+// No markers in the scene: on hover the object glows slightly brighter and the cursor turns into a hand.
+// The glow swaps each mesh's material for a brighter clone (same shader program, so nothing recompiles);
+// the shared original material stays untouched for every other object that uses it.
+const hotspotRay = new THREE.Raycaster()
+const hotspotPointer = new THREE.Vector2()
+const hotspotTargets = park.hotspots.flatMap((h) => h.objects)
+const hotspotByObject = new Map()
+for (const h of park.hotspots) for (const o of h.objects) hotspotByObject.set(o, h)
+let hoveredHotspot = null
+let hoverPending = null
+let pressInfo = null
+
+function pickHotspot(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect()
+    hotspotPointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    hotspotRay.setFromCamera(hotspotPointer, camera)
+    for (const hit of hotspotRay.intersectObjects(hotspotTargets, true)) {
+        // skip only the water variant that is switched off (normal vs "Hemat GPU" water). Other hidden meshes
+        // are fine: mergeStatic.js hides the original parts and lets them answer rays for the merged mesh.
+        if (hotspotByObject.has(hit.object) && !hit.object.visible) continue
+        for (let o = hit.object; o; o = o.parent) {
+            const h = hotspotByObject.get(o)
+            if (h) return h
+        }
+    }
+    return null
+}
+
+const HOVER_GLOW = new THREE.Color(0.055, 0.055, 0.048)
+const glowSwaps = [] // [mesh, original material]
+
+function brighterClone(mat) {
+    if (!mat || !mat.emissive) return mat // unlit / custom shader materials stay as they are
+    const c = mat.clone()
+    c.emissive.multiplyScalar(mat.emissiveIntensity ?? 1).add(HOVER_GLOW)
+    c.emissiveIntensity = 1
+    return c
+}
+
+function clearHoverGlow() {
+    for (const [mesh, original] of glowSwaps) {
+        const glow = mesh.material
+        mesh.material = original
+        for (const m of Array.isArray(glow) ? glow : [glow]) if (m && !m.__isOriginal) m.dispose()
+    }
+    glowSwaps.length = 0
+}
+
+function applyHoverGlow(objects) {
+    for (const root of objects) {
+        root.traverse((o) => {
+            if (!o.isMesh || !o.visible || !o.material) return
+            const original = o.material
+            for (const m of Array.isArray(original) ? original : [original]) m.__isOriginal = true
+            o.material = Array.isArray(original) ? original.map(brighterClone) : brighterClone(original)
+            glowSwaps.push([o, original])
+        })
+    }
+}
+
+function setHoveredHotspot(h) {
+    if (h === hoveredHotspot) return
+    clearHoverGlow()
+    hoveredHotspot = h
+    if (h && h.glow !== false) applyHoverGlow(h.objects)
+    renderer.domElement.style.cursor = h ? 'pointer' : ''
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+    if (viewState.mode !== 'web' || renderingPaused || e.buttons !== 0) {
+        if (e.buttons === 0) setHoveredHotspot(null)
+        return
+    }
+    // raycasting the merged meshes is cheap, but not every mouse event: once per animation frame is enough
+    if (hoverPending) return
+    hoverPending = requestAnimationFrame(() => {
+        hoverPending = null
+        setHoveredHotspot(pickHotspot(e.clientX, e.clientY))
+    })
+})
+renderer.domElement.addEventListener('pointerleave', () => setHoveredHotspot(null))
+renderer.domElement.addEventListener('pointerdown', (e) => {
+    pressInfo = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null
+    setHoveredHotspot(null) // no outline while orbiting
+})
+renderer.domElement.addEventListener('pointerup', (e) => {
+    const press = pressInfo
+    pressInfo = null
+    if (!press || viewState.mode !== 'web' || renderingPaused) return
+    // a drag (orbit / pan) is not a click
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5 || performance.now() - press.t > 400) return
+    const h = pickHotspot(e.clientX, e.clientY)
+    if (!h) return
+    const loc = PARK_LOCATIONS.find((l) => l.id === h.id)
+    if (!loc) return
+    parkUI.setActiveLocation(loc.id)
+    focusLocation(loc, 1150)
+})
+
 window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyV') {
         setViewMode(viewState.mode === 'walk' ? 'web' : 'walk')
@@ -729,7 +879,9 @@ window.addEventListener('keydown', (e) => {
 
 function setViewMode(mode, { fromWelcome = false, initial = false } = {}) {
     if (fromWelcome) renderingPaused = false
+    audio.start() // first click on the welcome card unlocks sound in the browser
     viewState.mode = mode
+    setHoveredHotspot(null)
     if (mode === 'walk') {
         TWEEN.removeAll()
         controls.enabled = false
@@ -1063,7 +1215,8 @@ function renderLoop() {
 
     TWEEN.update()
     if (walk.enabled) walk.update(dt)
-    else {
+    audio.setSwimming(walk.inWater, walk.moving)
+    if (!walk.enabled) {
         updateFreeFly(dt)
         controls.update()
     }
