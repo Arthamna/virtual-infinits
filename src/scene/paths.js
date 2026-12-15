@@ -39,11 +39,12 @@ export function createParkPaths({
 
         const rightWaistSwing = 7.4 * Math.exp(-Math.pow((theta + 0.04) / 0.34, 2))
         const rightUpperBridge = 4.6 * Math.exp(-Math.pow((theta - 0.28) / 0.24, 2))
-        const dynOffset = 3.8 + rightWaistSwing + rightUpperBridge
-        // left waist: keep room for the amphitheater at z ≈ -43.5 while curving gently lakeward
-        // around the relocated south-facing playground on the inland side (x ≈ -39.5, z ≈ -61.5).
+        const northFasorSwing = 15.2 * Math.exp(-Math.pow((theta + 0.455 * Math.PI) / 0.22, 2))
+        const dynOffset = 3.8 + rightWaistSwing + rightUpperBridge + northFasorSwing
+        // left waist: keep room for the amphitheater at z ≈ -43.5 while curving smoothly inland
+        // around the lakeside playground (x ≈ -27.5, z ≈ -63.0).
         const d = theta + Math.PI
-        const leftWaistShiftX = 4.6 * Math.exp(-Math.pow((d + 0.14) / 0.36, 2))
+        const leftWaistShiftX = 23.5 * Math.exp(-Math.pow((d - 0.22) / 0.34, 2))
         return new THREE.Vector3(lx + (dz / nLen) * dynOffset - leftWaistShiftX, 0, lz + (-dx / nLen) * dynOffset)
     }
 
